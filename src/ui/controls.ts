@@ -1,7 +1,7 @@
 /** The four windows of controls under the picture: PITCH, TIME, SHAPE and OUT LOUD. */
 import type { App } from '../app/app';
 import { CHARACTERS } from '../audio/character';
-import { clamp, DIVISIONS, MAX_REPEATS, NUMERIC, SCALES, snapToScale, toCustom, type EchoParams, type NumericId, type NumericParam } from '../engine';
+import { clamp, DIVISIONS, homeOffset, keyName, MAX_REPEATS, NOTE_NAMES, noteName, NUMERIC, RHYTHMS, SCALES, snapToScale, type EchoParams, type NumericId, type NumericParam } from '../engine';
 import { label } from './dom';
 import { GemSelect } from './gemSelect';
 import { Mouth } from './mouth';
@@ -76,13 +76,14 @@ class Panel {
   }
 }
 
-const SCALE_NAMES: Record<keyof typeof SCALES, string> = { chromatic: 'EXACT SEMITONES', major: 'MAJOR SCALE', minor: 'MINOR SCALE', majorPentatonic: 'MAJOR PENTATONIC', minorPentatonic: 'MINOR PENTATONIC' };
+const SCALE_NAMES: Record<keyof typeof SCALES, string> = { chromatic: 'EXACT SEMITONES', major: 'MAJOR SCALE', minor: 'MINOR SCALE', majorPentatonic: 'MAJOR PENTATONIC', minorPentatonic: 'MINOR PENTATONIC', blues: 'BLUES SCALE', harmonicMinor: 'HARMONIC MINOR', majorChord: 'MAJOR CHORD', minorChord: 'MINOR CHORD', seventhChord: 'SEVENTH CHORD' };
+const RHYTHM_NAMES: Record<keyof typeof RHYTHMS, string> = { straight: 'STRAIGHT', gallop: 'GALLOP', tresillo: 'TRESILLO', cinquillo: 'CINQUILLO', clave: 'SON CLAVE', charleston: 'CHARLESTON', skip: 'SKIP' };
 
 export class PitchPanel extends Panel {
   constructor(screen: HTMLElement, rect: Rect, app: App) {
-    super(new MWindow(screen, { title: 'PITCH', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    super(new MWindow(screen, { title: 'PITCH', role: 'pitch', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.choice('mode', 5, 5, 52, [
-      ['tape', 'TAPE', 'Pitch and speed move together, like a tape machine: lower is longer and darker, higher is shorter and brighter.'],
+      ['tape', 'TAPE', 'Pitch and speed move together, like a tape machine: lower is longer and darker, higher is shorter and brighter. The one for drums.'],
       ['stretch', 'STRETCH', 'Pitch moves alone: every repetition stays as long as the fragment.'],
     ]);
     const method = this.select('method', [112, 5, 96, 15], 'Stretch method', 'How STRETCH works. AUTO listens to the fragment and chooses VOICE (one voice or instrument: cleanest) or CHORD (several notes at once). GRAIN is rough on purpose: it buzzes and flutters.', [
@@ -98,8 +99,8 @@ export class PitchPanel extends Panel {
       ['custom', 'CUSTOM', 'Your own melody: draw it in ECHO above. Starts from the pattern you were on.'],
     ]);
     const step = this.label(5, 49, 'STEP');
-    const interval = this.number('interval', [32, 46, 30, 15], 'Step in semitones', 'Semitones from each repetition to the next. Drag up or down, or click and type.', 8);
-    const scale = this.select('scale', [66, 46, 142, 15], 'Scale', 'Keeps generated notes in a scale built on the pitch of the fragment. EXACT SEMITONES: no correction.', Object.entries(SCALE_NAMES).map(([value, l]) => ({ value, label: l })));
+    const interval = this.number('interval', [32, 46, 30, 15], 'Step in semitones', 'Semitones from each repetition to the next. On a chord: about how far to leap, always landing on a note of it. Drag up or down, or click and type.', 8);
+    const scale = this.select('scale', [66, 46, 142, 15], 'Scale', 'Keeps generated notes in a scale, or makes an arpeggio of a chord. KEY, below, says where it starts. EXACT SEMITONES: no correction.', Object.entries(SCALE_NAMES).map(([value, l]) => ({ value, label: l })));
     const tools = [
       this.button([5, 46, 67, 15], 'FLIP', 'Turn the melody upside down.', () => this.edit((c) => c.map((v) => -v || 0))),
       this.button([73, 46, 67, 15], 'DICE', 'A random melody from the scale last chosen.', () => this.dice()),
@@ -107,8 +108,27 @@ export class PitchPanel extends Panel {
     ];
     const mouth = this.label(5, 70, 'MOUTH');
     const formant = this.bar('formant', [40, 67, 168, 14], 'Mouth size held', 'STRETCH only. 100%: the same mouth sings every note. 0%: the mouth shrinks for high notes and grows for low ones, like tape without the change of speed.', { format: (v) => (v === 100 ? 'STAYS THE SAME' : v === 0 ? 'MOVES WITH PITCH' : `${v}% HELD`) });
-    const note = this.label(5, 91, '');
-    note.classList.add('tiny');
+    const keyLabel = this.label(5, 91, 'KEY');
+    const keys = (): { value: string; label: string }[] => {
+      const { note, song } = app.tuning;
+      return [
+        { value: 'song', label: note === null || !song ? 'SONG: NOT SURE' : `SONG: ${keyName(song)}` },
+        { value: 'sung', label: note === null ? 'FROM THE FRAGMENT' : `FROM THE NOTE ${noteName(note)}` },
+        ...NOTE_NAMES.map((n) => ({ value: n, label: `KEY OF ${n}` })),
+      ];
+    };
+    const key = this.select('key', [32, 88, 96, 15], 'Key', 'Where the scale starts. SONG: ECHOLALIA listens for the key of the recording, so the notes fit it (not sure: the fragment itself). FROM THE NOTE: on the one that was sung. Or name the key.', keys());
+    this.retune = () => {
+      key.setOptions(keys());
+      key.value = app.params.key;
+    };
+    this.select('harmony', [132, 88, 76, 15], 'Harmony', 'More voices on every repetition, in the scale.', [
+      { value: 'none', label: 'ONE VOICE' },
+      { value: 'third', label: '+ THIRD' },
+      { value: 'fifth', label: '+ FIFTH' },
+      { value: 'octave', label: '+ OCTAVE' },
+      { value: 'triad', label: '+ TRIAD' },
+    ]);
     this.updates.push(() => {
       const { mode, pattern, method: m } = app.params;
       const custom = pattern === 'custom';
@@ -116,23 +136,28 @@ export class PitchPanel extends Panel {
       for (const t of tools) t.el.classList.toggle('hidden', !custom);
       method.el.classList.toggle('off', mode === 'tape');
       for (const e of [mouth, formant.el]) e.classList.toggle('off', mode === 'tape' || m === 'grain');
-      note.textContent = custom ? 'DRAW THE NOTES IN ECHO, ABOVE' : 'DRAG IN ECHO TO CHANGE ANY NOTE';
+      const exact = app.params.scale === 'chromatic';
+      for (const e of [keyLabel, key.el]) e.classList.toggle('off', exact && app.params.harmony === 'none');
     });
   }
 
+  /** What was heard in the recording may have changed: say so in the KEY menu. */
+  retune: () => void = () => {};
+
   private edit(f: (custom: number[]) => number[]): void {
-    this.app.set({ pattern: 'custom', custom: f(toCustom(this.app.params)) });
+    this.app.set({ pattern: 'custom', custom: f(this.app.melody()) });
   }
   /** Small steps mostly, a leap now and then, and never the same note twice running. */
   private dice(): void {
     const { scale } = this.app.params;
+    const home = homeOffset(this.app.params, this.app.tuning);
     let at = 0;
     this.edit((c) =>
       c.map(() => {
         const before = at;
         while (at === before) {
           const reach = Math.random() < 0.25 ? 9 : 4;
-          at = snapToScale(clamp(before + Math.round((Math.random() * 2 - 1) * reach), -12, 12), scale);
+          at = snapToScale(clamp(before + Math.round((Math.random() * 2 - 1) * reach), -12, 12), scale, home);
         }
         return at;
       }),
@@ -142,34 +167,38 @@ export class PitchPanel extends Panel {
 
 export class TimePanel extends Panel {
   private taps: number[] = [];
-  constructor(screen: HTMLElement, rect: Rect, app: App) {
-    super(new MWindow(screen, { title: 'TIME', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+  constructor(screen: HTMLElement, rect: Rect, app: App, cb: { findTempo: () => void }) {
+    super(new MWindow(screen, { title: 'TIME', role: 'time', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.label(5, 9, 'REPEATS');
     this.number('repeats', [48, 5, 34, 15], 'Repeats', `How many repetitions, 1 to ${MAX_REPEATS}. Drag up or down, or click and type.`, 6);
     const [sync, free] = [
       this.button([97, 5, 52, 15], 'SYNC', 'Spacing in note lengths at a tempo.', () => app.set({ sync: true })),
       this.button([148, 5, 52, 15], 'FREE', 'Spacing in milliseconds.', () => app.set({ sync: false })),
     ];
-    const bpmLabel = this.label(5, 30, 'BPM');
-    const bpm = this.number('bpm', [48, 26, 34, 15], 'Tempo', 'Beats per minute. Drag, type, or tap it in.', 3);
-    const tap = this.button([85, 26, 34, 15], 'TAP', 'Tap four or more times in time with the recording. Key: T', () => this.tap());
-    const division = this.select('division', [132, 26, 68, 15], 'Note length', 'The time from one repetition to the next. T: triplet. A dot: half as long again.', Object.keys(DIVISIONS).map((value) => ({ value, label: value.replace('T', ' TRIPLET').replace('.', ' DOTTED') })));
-    const msLabel = this.label(5, 30, 'EVERY');
-    const ms = this.bar('ms', [48, 26, 152, 15], 'Spacing', 'The time from one repetition to the next.', { log: true });
-    this.label(5, 51, 'RUSH');
-    this.bar('rush', [48, 47, 152, 14], 'Rush', 'Right: every gap is shorter than the last, so the cascade speeds up. Left: it slows down.', { origin: 0.5, format: (v) => (v === 0 ? 'STEADY' : v > 0 ? `${v}% FASTER EACH TIME` : `${-v}% SLOWER`) });
-    this.label(5, 71, 'COUNT FROM');
-    this.choice('anchor', 68, 67, 67, [
+    const bpmLabel = this.label(5, 28, 'BPM');
+    const bpm = this.number('bpm', [26, 24, 34, 15], 'Tempo', 'Beats per minute. Drag, type, or tap it in.', 3);
+    const find = this.button([92, 24, 32, 15], 'FIND', 'Listen to the recording and set its tempo. Best with drums.', cb.findTempo);
+    const tap = this.button([63, 24, 30, 15], 'TAP', 'Tap four or more times in time with the recording. Key: T', () => this.tap());
+    const division = this.select('division', [128, 24, 72, 15], 'Note length', 'The time from one repetition to the next. T: triplet. A dot: half as long again.', Object.keys(DIVISIONS).map((value) => ({ value, label: value.replace('T', ' TRIPLET').replace('.', ' DOTTED') })));
+    const msLabel = this.label(5, 28, 'EVERY');
+    const ms = this.bar('ms', [48, 24, 152, 15], 'Spacing', 'The time from one repetition to the next.', { log: true });
+    this.label(5, 47, 'RHYTHM');
+    this.select('rhythm', [48, 43, 74, 15], 'Rhythm', 'Which steps the repetitions fall on. STRAIGHT: every one. TRESILLO: 3 + 3 + 2. SON CLAVE: 3 + 3 + 4 + 2 + 4. Try them on sixteenths.', Object.entries(RHYTHM_NAMES).map(([value, l]) => ({ value, label: l })));
+    this.bar('swing', [126, 43, 74, 15], 'Swing', 'How late every second step comes. 67% is triplet swing.', { format: (v) => (v === 0 ? 'NO SWING' : `SWING ${v}%`) });
+    this.label(5, 66, 'RUSH');
+    this.bar('rush', [48, 62, 152, 14], 'Rush', 'Right: every gap is shorter than the last, so the cascade speeds up. Left: it slows down.', { origin: 0.5, format: (v) => (v === 0 ? 'STEADY' : v > 0 ? `${v}% FASTER EACH TIME` : `${-v}% SLOWER`) });
+    this.label(5, 85, 'COUNT FROM');
+    this.choice('anchor', 68, 81, 67, [
       ['start', 'ITS START', 'The first repetition comes one step after the fragment begins: the cascade keeps the rhythm of the syllable.'],
       ['end', 'ITS END', 'The first repetition comes when the fragment has finished.'],
     ]);
-    const note = this.label(5, 91, '');
+    const note = this.label(5, 102, '');
     note.classList.add('tiny');
     this.updates.push(() => {
       const on = app.params.sync;
       sync!.on = on;
       free!.on = !on;
-      for (const e of [bpmLabel, bpm.el, tap.el, division.el]) e.classList.toggle('hidden', !on);
+      for (const e of [bpmLabel, bpm.el, tap.el, find.el, division.el]) e.classList.toggle('hidden', !on);
       for (const e of [msLabel, ms.el]) e.classList.toggle('hidden', on);
       const step = on ? (60000 / app.params.bpm) * DIVISIONS[app.params.division] : app.params.ms;
       note.textContent = on ? `= ${Math.round(step)} MS` : `= ${Math.round(60000 / step)} A MINUTE`;
@@ -188,9 +217,18 @@ export class TimePanel extends Panel {
 
 export class ShapePanel extends Panel {
   constructor(screen: HTMLElement, rect: Rect, app: App) {
-    super(new MWindow(screen, { title: 'SHAPE', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
-    this.label(5, 8, 'DECAY');
-    this.bar('decay', [46, 5, 160, 14], 'Decay', 'How much quieter each repetition is than the one before.', { format: (v) => (v === 0 ? 'NONE' : `${v}% EACH TIME`) });
+    super(new MWindow(screen, { title: 'SHAPE', role: 'shape', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    this.label(5, 8, 'VOLUME');
+    const amount = this.bar('decay', [46, 5, 84, 14], 'Volume change', 'How much the level changes from one repetition to the next, or how strong the accents are.', { format: (v) => (v === 0 ? 'NO CHANGE' : app.params.volume === 'accent' ? `${v}%` : `${v}% EACH`) });
+    this.select('volume', [133, 5, 73, 14], 'Volume shape', 'FADES: quieter each time. GROWS: louder each time. SWELLS: up and then down. DIPS: down and then up. ACCENTS: strong beats and weak ones. DRAWN: your own, dragged in ECHO.', [
+      { value: 'fade', label: 'FADES' },
+      { value: 'grow', label: 'GROWS' },
+      { value: 'swell', label: 'SWELLS' },
+      { value: 'dip', label: 'DIPS' },
+      { value: 'accent', label: 'ACCENTS' },
+      { value: 'draw', label: 'DRAWN' },
+    ]);
+    this.updates.push(() => amount.el.classList.toggle('off', app.params.volume === 'draw'));
     this.label(5, 25, 'SPREAD');
     this.bar('spread', [46, 22, 84, 14], 'Stereo spread', 'How far the repetitions move from the centre.');
     this.select('spreadShape', [133, 22, 73, 14], 'Spread shape', 'PING-PONG: left, right, left. SWEEP: across from left to right. WIDEN: further out each time.', [
@@ -199,7 +237,7 @@ export class ShapePanel extends Panel {
       { value: 'widen', label: 'WIDEN' },
     ]);
     this.label(5, 42, 'ATTACK');
-    this.bar('attack', [46, 39, 160, 14], 'Attack', 'Fade-in of each repetition. Short keeps the edge; long hides the cut.', { log: true });
+    this.bar('attack', [46, 39, 160, 14], 'Attack', 'Fade-in of each repetition. Short keeps the edge (1 ms for drums); long hides the cut.', { log: true });
     this.label(5, 59, 'RELEASE');
     this.bar('release', [46, 56, 160, 14], 'Release', 'Fade-out of each repetition.', { log: true });
     this.label(5, 79, 'TAILS');
@@ -212,6 +250,8 @@ export class ShapePanel extends Panel {
       { value: 'alternate', label: 'ODD ONES BACK' },
       { value: 'all', label: 'BACKWARDS' },
     ]);
+    this.label(5, 97, 'HUMAN');
+    this.bar('human', [46, 94, 160, 14], 'Human', 'A little unevenness of time, level and pitch, as if somebody were doing it. The same every time you play it.', { format: (v) => (v === 0 ? 'MACHINE' : `${v}% LOOSE`) });
   }
 }
 
@@ -220,7 +260,7 @@ export class OutPanel extends Panel {
   private readonly loop: Button;
   private readonly mouth: Mouth;
   constructor(screen: HTMLElement, rect: Rect, app: App, cb: { exportDialog: () => void }) {
-    super(new MWindow(screen, { title: 'OUT LOUD', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    super(new MWindow(screen, { title: 'OUT LOUD', role: 'out', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.play = this.button([5, 5, 92, 33], 'PLAY', 'Play. Key: Space', () => app.toggle(), 'bigbtn');
     this.loop = this.button([101, 5, 62, 16], 'LOOP', 'Round and round the cascade while you change things. Off: play the whole recording from the dotted line. Key: L', () => app.setLooping(!app.looping));
     this.button([101, 22, 62, 16], 'EXPORT…', 'Save the result as a WAV file. Key: E', cb.exportDialog);

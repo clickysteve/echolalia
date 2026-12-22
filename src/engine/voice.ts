@@ -83,6 +83,15 @@ export class FragmentVoices {
     return this.cycles(false).track.voiced;
   }
 
+  /** The note it is on, as a MIDI number with its fraction, or null if it has no one clear pitch. */
+  get note(): number | null {
+    const { track } = this.cycles(false);
+    if (track.voiced < 0.5) return null;
+    const inside = [...track.periods].filter((_, i) => i * track.hop >= this.pad && i * track.hop < this.pad + this.length).sort((a, b) => a - b);
+    const period = inside[inside.length >> 1];
+    return period ? 69 + 12 * Math.log2(this.sampleRate / period / 440) : null;
+  }
+
   method(p: Pick<EchoParams, 'mode' | 'method'>): Resolved {
     if (p.mode === 'tape') return 'tape';
     if (p.method !== 'auto') return p.method;

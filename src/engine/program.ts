@@ -4,6 +4,7 @@
  * AudioWorklet) and export call the same function, so what you export is what you heard.
  */
 import type { EchoParams } from './params';
+import { UNTUNED, type Tuning } from './pitch';
 import { planCascade, type Fragment, type Plan } from './schedule';
 import { FragmentVoices, mixRepetition, type Audio, type Resolved } from './voice';
 
@@ -34,12 +35,20 @@ export interface Rendered {
   method: Resolved;
 }
 
-export function renderCascade(source: Audio, selection: Fragment, p: EchoParams, voices?: FragmentVoices, process?: WetProcessor): Rendered {
-  const plan = planCascade(source.channels[0]!.length, source.sampleRate, selection, p);
+export function renderCascade(source: Audio, selection: Fragment, p: EchoParams, voices?: FragmentVoices, process?: WetProcessor, tuning: Tuning = UNTUNED): Rendered {
+  const plan = planCascade(source.channels[0]!.length, source.sampleRate, selection, p, tuning);
   const f = plan.fragment;
   const v = voices && voices.fragment.start === f.start && voices.fragment.end === f.end ? voices : new FragmentVoices(source, f);
   let wet: [Float32Array, Float32Array] = [new Float32Array(plan.wetEnd - plan.wetStart), new Float32Array(plan.wetEnd - plan.wetStart)];
-  for (const rep of plan.reps) mixRepetition(rep, v.pitched(rep.semitones, rep.reversed, p), p, source.sampleRate, wet[0], wet[1], plan.wetStart);
+  for (const rep of plan.reps) {
+    if (rep.gain <= 0) continue;
+    // added voices sit a little under the melody, and together they are not much louder than it
+    const share = 1 / Math.sqrt(1 + 0.5 * rep.harmony.length);
+    for (const st of [rep.semitones, ...rep.harmony]) {
+      const gain = rep.gain * share * (st === rep.semitones ? 1 : 0.7);
+      mixRepetition({ ...rep, gain }, v.pitched(st + rep.detune, rep.reversed, p), p, source.sampleRate, wet[0], wet[1], plan.wetStart);
+    }
+  }
   if (process && p.character !== 'clean') wet = process(wet, source.sampleRate, p.character);
   const g = mixGains(p.mix);
   return {
@@ -100,12 +109,13 @@ export function readProgram(prog: Program, source: readonly Float32Array[], from
   }
 }
 
-/** The whole output, stereo. */
-export function renderProgram(prog: Program, source: readonly Float32Array[], block = 4096): [Float32Array, Float32Array] {
-  const out: [Float32Array, Float32Array] = [new Float32Array(prog.total), new Float32Array(prog.total)];
-  for (let at = 0; at < prog.total; at += block) {
-    const n = Math.min(block, prog.total - at);
-    readProgram(prog, source, at, out[0].subarray(at, at + n), out[1].subarray(at, at + n), n);
+/** The whole output, or the part from `from` to `to`, stereo. */
+export function renderProgram(prog: Program, source: readonly Float32Array[], block = 4096, from = 0, to = prog.total): [Float32Array, Float32Array] {
+  const length = Math.max(0, to - from);
+  const out: [Float32Array, Float32Array] = [new Float32Array(length), new Float32Array(length)];
+  for (let at = 0; at < length; at += block) {
+    const n = Math.min(block, length - at);
+    readProgram(prog, source, from + at, out[0].subarray(at, at + n), out[1].subarray(at, at + n), n);
   }
   return out;
 }

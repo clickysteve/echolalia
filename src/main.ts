@@ -2,18 +2,19 @@
 import './ui/style.css';
 import { fileName, slug } from '@slopfactory/core/export';
 import { decodeSample } from '@slopfactory/core/sampler';
-import { App, type Change } from './app/app';
+import { App, type Change, type Listen } from './app/app';
 import { keepSource, loadSession, saveSession, storedSource } from './app/session';
 import type { ExportWhat } from './audio/protocol';
 import { Recorder } from './audio/recorder';
 import { encodeWav24, type BitDepth } from './audio/wav';
 import { DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
-import { demoVoice } from './engine/demo';
+import { demoDrums, demoVoice } from './engine/demo';
 import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './ui/controls';
 import { alertDialog, closeDialog, dialogOpen, openDialog } from './ui/dialogs';
 import { el, esc, setTip, view } from './ui/dom';
-import { EchoView } from './ui/echoView';
-import { installPalette, paletteWindow } from './ui/palette';
+import { EchoView, type DrawMode } from './ui/echoView';
+import { GemSelect } from './ui/gemSelect';
+import { Palettes } from './ui/palette';
 import { PresetsPanel } from './ui/presetsPanel';
 import { installTooltips } from './ui/tooltip';
 import { isTransportKey } from './ui/transportKey';
@@ -26,10 +27,11 @@ const REPO = 'https://github.com/clickysteve/echolalia';
 const MB = 1024 * 1024;
 const LIMITS = { maxBytes: 250 * MB, maxSeconds: 600 };
 const DEMO_NAME = 'Today (demo)';
+const DRUMS_NAME = 'Two bars (demo)';
 const GREETING = 'Pick the end of a word. Press Space.';
 
 // ------------------------------------------------------------------ screen
-const palettes = installPalette();
+const palettes = new Palettes();
 const stage = el('div', '', document.body);
 stage.id = 'stage';
 const screen = el('div', '', stage);
@@ -51,6 +53,7 @@ menubar.id = 'menubar';
 
 const saved = loadSession();
 const app = new App(saved?.params ?? DEFAULT_PARAMS);
+app.listen = saved?.listen ?? 'words';
 
 // ------------------------------------------------------------------ status
 let statusTimer: number | undefined;
@@ -106,7 +109,18 @@ async function keep(bytes: ArrayBuffer, name: string, mine: number): Promise<voi
 function demo(): void {
   loading++;
   sourceId = null;
+  app.listen = 'words';
   show(demoVoice(), DEMO_NAME);
+  save();
+}
+
+function drumDemo(): void {
+  loading++;
+  sourceId = null;
+  app.listen = 'snare';
+  show(demoDrums(), DRUMS_NAME);
+  app.set({ sync: true, bpm: 100 });
+  say('Two bars of drums, with the last snare picked. Try the presets marked DRUMS.', 10);
   save();
 }
 
@@ -128,7 +142,7 @@ function save(): void {
 }
 function saveNow(): void {
   window.clearTimeout(saving);
-  if (app.source) saveSession({ source: sourceId, name: app.name, selection: app.selection, params: app.params, presetId: app.preset?.id ?? null });
+  if (app.source) saveSession({ listen: app.listen, source: sourceId, name: app.name, selection: app.selection, params: app.params, presetId: app.preset?.id ?? null });
 }
 window.addEventListener('pagehide', saveNow);
 
@@ -197,14 +211,16 @@ async function exportDialog(): Promise<void> {
       row('what', 'Sound', [
         ['mix', 'EVERYTHING'],
         ['cascade', 'REPETITIONS ONLY'],
+        ['stem', 'REPETITIONS, IN PLACE'],
       ]);
       row('bits', 'Quality', [
         [16, '16 BIT'],
         [24, '24 BIT'],
       ]);
-      const note = el('div', '', box, undefined, 'At the sample rate of the recording. Both start where the recording starts, so REPETITIONS ONLY lines up on a track of its own.');
+      const note = el('div', '', box, undefined, 'REPETITIONS ONLY starts at the first repetition. IN PLACE has the silence before it too, so it lines up with the recording on a track of its own. All at the sample rate of the recording.');
       note.style.fontSize = '9px';
     },
+    396,
   );
   if (ok) await doExport();
 }
@@ -214,7 +230,7 @@ async function doExport(): Promise<void> {
   try {
     const { what, bits } = exportChoice;
     const { bytes, seconds } = await app.export(what, bits);
-    const name = fileName([slug(app.name) || 'recording', 'echolalia', slug(app.preset?.name ?? ''), what === 'cascade' ? 'repeats' : ''], 'wav');
+    const name = fileName([slug(app.name) || 'recording', 'echolalia', slug(app.preset?.name ?? ''), what === 'cascade' ? 'repeats' : what === 'stem' ? 'repeats-in-place' : ''], 'wav');
     const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
     const a = el('a');
     a.href = url;
@@ -229,7 +245,7 @@ async function doExport(): Promise<void> {
 }
 
 // ------------------------------------------------------------------ WORD
-const word = new MWindow(screen, { title: 'WORD', x: 4, y: 19, w: 872, h: 150 });
+const word = new MWindow(screen, { title: 'WORD', role: 'word', x: 4, y: 19, w: 872, h: 150 });
 const wave = new WaveView(word.body, [5, 24, 860, 104], app, { zoomed: () => {} });
 const tool = (x: number, w: number, text: string, tip: string, onPress: () => void, cls = 'small'): Button => new Button(word.body, [x, 4, w, 16], text, { tip, cls, onPress });
 const ms = (frames: number): number => (frames / app.sampleRate) * 1000;
@@ -237,15 +253,29 @@ const fromMs = (v: number): number => Math.round((v / 1000) * app.sampleRate);
 
 tool(5, 52, 'LOAD…', 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O', chooseFile);
 const recordButton = tool(60, 74, 'RECORD', 'Record from the microphone. Press again to stop. Key: R', () => void record(), 'small rec');
-tool(137, 42, 'DEMO', 'The built-in singer.', demo);
-tool(196, 18, '◀', 'The previous syllable ending. Key: [', () => step(-1));
-const endLabel = el('div', 'label', word.body, [218, 8], 'ENDINGS');
-endLabel.style.width = '40px';
-tool(256, 18, '▶', 'The next syllable ending. Key: ]', () => step(1));
-el('div', 'label', word.body, [290, 8], 'START');
-const startBox = new NumBox(word.body, [317, 4, 54, 16], { label: 'Fragment start', tip: 'Where the fragment starts, in milliseconds. Drag or type.', min: 0, max: LIMITS.maxSeconds * 1000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.start)), set: (v) => moveStart(fromMs(v)), format: (v) => `${v} ms` });
-el('div', 'label', word.body, [381, 8], 'LENGTH');
-const lengthBox = new NumBox(word.body, [413, 4, 54, 16], { label: 'Fragment length', tip: 'How long the fragment is, in milliseconds. Drag or type.', min: 10, max: 10_000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.end - app.selection.start)), set: (v) => app.select({ start: app.selection.start, end: app.selection.start + fromMs(v) }), format: (v) => `${v} ms` });
+tool(137, 42, 'DEMO', 'The built-in singer. Again: the built-in drummer.', () => (app.name === DEMO_NAME ? drumDemo() : demo()));
+tool(196, 18, '◀', 'The previous one. Key: [', () => step(-1));
+const listenFor = new GemSelect(word.body, [213, 4, 56, 16], {
+  label: 'Listen for',
+  tip: 'What ECHOLALIA looks for in the recording. WORDS: the held end of each syllable. HITS: every drum hit. Or only the KICKS, SNARES (claps and rims too) or HATS.',
+  options: [
+    { value: 'words', label: 'WORDS' },
+    { value: 'hits', label: 'ALL HITS' },
+    { value: 'kick', label: 'KICKS' },
+    { value: 'snare', label: 'SNARES' },
+    { value: 'hat', label: 'HATS' },
+  ],
+  onChange: (v) => {
+    const n = app.setListen(v as Listen);
+    wave.reveal();
+    say(n ? `Found ${n}. Step through them with [ and ].${v === 'words' ? '' : ' The presets marked DRUMS are made for them.'}` : 'None of those in this recording.', 10);
+  },
+});
+tool(268, 18, '▶', 'The next one. Key: ]', () => step(1));
+el('div', 'label', word.body, [293, 8], 'START');
+const startBox = new NumBox(word.body, [319, 4, 54, 16], { label: 'Fragment start', tip: 'Where the fragment starts, in milliseconds. Drag or type.', min: 0, max: LIMITS.maxSeconds * 1000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.start)), set: (v) => moveStart(fromMs(v)), format: (v) => `${v} ms` });
+el('div', 'label', word.body, [382, 8], 'LENGTH');
+const lengthBox = new NumBox(word.body, [414, 4, 54, 16], { label: 'Fragment length', tip: 'How long the fragment is, in milliseconds. Drag or type.', min: 10, max: 10_000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.end - app.selection.start)), set: (v) => app.select({ start: app.selection.start, end: app.selection.start + fromMs(v) }), format: (v) => `${v} ms` });
 const snapButton = tool(477, 40, 'SNAP', 'Cut at zero crossings, for cleaner edges.', () => {
   wave.snap = !wave.snap;
   updateToolbar();
@@ -265,7 +295,7 @@ function moveStart(start: number): void {
 }
 function step(dir: 1 | -1): void {
   if (app.stepEnding(dir)) wave.reveal();
-  else say(app.endings.length ? 'That was the last one.' : 'No clear endings found in this one: drag across the part to repeat.');
+  else say(app.endings.length ? 'That was the last one.' : 'Nothing of that kind found in this one: drag across the part to repeat.');
 }
 function audition(): void {
   if (app.live.playing && app.auditioning) app.stop();
@@ -273,20 +303,40 @@ function audition(): void {
 }
 
 // ------------------------------------------------------------------ the other windows
-const echoWin = new MWindow(screen, { title: 'ECHO', x: 4, y: 173, w: 640, h: 158 });
+const echoWin = new MWindow(screen, { title: 'ECHO', role: 'cascade', x: 4, y: 173, w: 640, h: 158 });
 const facts = el('div', 'facts', echoWin.el);
 const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
+const modes = ([
+  ['pitch', 'DRAW PITCH', 'Dragging in ECHO changes the notes. Key: V'],
+  ['level', 'DRAW VOLUME', 'Dragging in ECHO changes how loud each repetition is. All the way down is a rest. Key: V'],
+] as const).map(([mode, text, tip], i) => ({ mode, button: new Button(echoWin.el, [66 + i * 61, 2, 62, 12], text, { tip, cls: 'drawmode', onPress: () => draw(mode) }) }));
+function draw(mode: DrawMode): void {
+  echo.mode = mode;
+  for (const m of modes) m.button.on = m.mode === mode;
+}
+draw('pitch');
 const presets = new PresetsPanel(screen, [648, 173, 228, 158], app, (m) => say(m, 10));
-const time = new TimePanel(screen, [222, 335, 206, 131], app);
+const time = new TimePanel(screen, [222, 335, 206, 131], app, { findTempo: () => void findTempo() });
+const pitch = new PitchPanel(screen, [4, 335, 214, 131], app);
 const out = new OutPanel(screen, [648, 335, 228, 131], app, { exportDialog: () => void exportDialog() });
-const panels = [new PitchPanel(screen, [4, 335, 214, 131], app), time, new ShapePanel(screen, [432, 335, 212, 131], app), out];
-const colours = paletteWindow(screen, palettes, () => {
+const panels = [pitch, time, new ShapePanel(screen, [432, 335, 212, 131], app), out];
+palettes.onChange = () => {
   for (const v of [wave, echo, out]) v.repaint();
-});
+};
+
+async function findTempo(): Promise<void> {
+  try {
+    const bpm = await app.findTempo();
+    say(bpm === null ? 'No steady beat found. Tap it in with T.' : `${bpm} BPM. If that is half or double what you feel, tap it in with T.`, 10);
+  } catch (e) {
+    fail(e);
+  }
+}
 
 function updateToolbar(): void {
   startBox.update();
   lengthBox.update();
+  listenFor.value = app.listen;
   snapButton.on = wave.snap;
   hear.on = app.live.playing && app.auditioning;
   recordButton.on = !!recorder;
@@ -306,6 +356,7 @@ app.onChange = (what: Change) => {
   }
   if (what === 'source' || what === 'selection' || what === 'transport') updateToolbar();
   if (what === 'transport' || what === 'source') out.transport();
+  if (what === 'rendered') pitch.retune();
   if (what !== 'rendered' && what !== 'transport') save();
 };
 
@@ -315,19 +366,22 @@ interface Item {
   key?: string;
   action?: () => void;
   checked?: boolean;
+  /** a row of colours in place of a key */
+  chips?: string[];
   disabled?: boolean;
 }
 const SEP: Item = {};
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const cmd = mac ? '⌘' : 'Ctrl+';
 const MENUS: { title: string; items: () => Item[] }[] = [
-  { title: 'ECHOLALIA', items: () => [{ label: 'About ECHOLALIA…', action: about }, { label: 'Colours…', action: () => colours.toggle() }] },
+  { title: 'ECHOLALIA', items: () => [{ label: 'About ECHOLALIA…', action: about }] },
   {
     title: 'File',
     items: () => [
       { label: 'Load a recording…', key: 'O', action: chooseFile },
       { label: recorder ? 'Stop recording' : 'Record', key: 'R', action: () => void record() },
-      { label: 'Load the demo', action: demo },
+      { label: 'Load the demo singer', action: demo },
+      { label: 'Load the demo drums', action: drumDemo },
       SEP,
       { label: 'Export WAV…', key: 'E', action: () => void exportDialog() },
       { label: 'Save settings as a preset…', action: () => void presets.save() },
@@ -339,8 +393,8 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: 'Undo', key: `${cmd}Z`, action: undo, disabled: !app.canUndo },
       { label: 'Redo', key: `${cmd}⇧Z`, action: redo, disabled: !app.canRedo },
       SEP,
-      { label: 'Next ending', key: ']', action: () => step(1) },
-      { label: 'Previous ending', key: '[', action: () => step(-1) },
+      { label: 'Next place', key: ']', action: () => step(1) },
+      { label: 'Previous place', key: '[', action: () => step(-1) },
       { label: 'Select everything', action: () => app.select({ start: 0, end: app.frames }) },
     ],
   },
@@ -351,10 +405,23 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: 'Hear the fragment', key: 'A', action: audition },
       { label: 'Loop the cascade', key: 'L', checked: app.looping, action: () => app.setLooping(!app.looping) },
       { label: 'Tap the tempo', key: 'T', action: () => time.tap() },
+      { label: 'Find the tempo', action: () => void findTempo() },
+    ],
+  },
+  {
+    title: 'Colours',
+    items: () => [
+      ...palettes.lib.all().map((p) => ({ label: p.name, checked: p.id === palettes.lib.selectedId, chips: palettes.chips(p.id), action: () => palettes.select(p.id) })),
+      SEP,
+      { label: 'Next palette', key: 'C', action: nextPalette },
+      { label: 'Customise…', action: () => palettes.customise(screen) },
     ],
   },
   { title: 'Help', items: () => [{ label: 'How to…', key: '?', action: help }, { label: 'Keys…', action: keys }, { label: 'Source code', action: () => window.open(REPO, '_blank', 'noopener') }] },
 ];
+function nextPalette(): void {
+  say(`Colours: ${palettes.next()}.`);
+}
 function undo(): void {
   if (!app.undo()) say('Nothing to undo.');
 }
@@ -384,6 +451,10 @@ for (const [i, m] of MENUS.entries()) {
       const row = el('div', `item${it.checked ? ' checked' : ''}${it.disabled ? ' disabled' : ''}`, d);
       row.setAttribute('role', 'menuitem');
       el('span', '', row, undefined, it.label);
+      if (it.chips) {
+        const chips = el('span', 'chips', row);
+        for (const c of it.chips) el('i', '', chips).style.background = c;
+      }
       if (it.key) el('span', 'key', row, undefined, it.key);
       row.addEventListener('pointerup', (e) => {
         e.stopPropagation();
@@ -417,10 +488,11 @@ function help(): void {
     screen,
     `<b>How to</b><br>
     1. LOAD, RECORD or drop in a recording. ECHOLALIA listens for held syllables and picks one.<br>
-    2. Not the right one? Step through them with ◀ ENDINGS ▶, or drag across the waveform. HEAR IT plays just that piece.<br>
+    2. Not the right one? Step through them with ◀ ▶, or drag across the waveform. HEAR IT plays just that piece.<br>
     3. Press Space. It loops while you work, and every change is heard at once.<br>
-    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br>
-    5. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
+    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody. DRAW VOLUME does the same for loudness.<br>
+    5. Drums? Change WORDS to SNARES (or KICKS, HATS), press FIND for the tempo, and try the presets marked DRUMS.<br>
+    6. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
     TAPE changes speed with pitch. STRETCH does not. For one voice or one instrument leave the method on AUTO.`,
     [{ label: 'OK', value: true, isDefault: true }],
     true,
@@ -432,7 +504,9 @@ function keys(): void {
   const rows: [string, string][] = [
     ['Space', 'Play, stop'],
     ['A', 'Hear the fragment'],
-    ['[ and ]', 'Previous, next ending'],
+    ['[ and ]', 'Previous, next syllable or hit'],
+    ['V', 'Draw pitch or volume in ECHO'],
+    ['C', 'Next colours'],
     ['L', 'Loop on, off'],
     ['T', 'Tap the tempo'],
     ['O, R, E', 'Load, record, export'],
@@ -470,6 +544,8 @@ const KEYS: Record<string, () => void> = {
   e: () => void exportDialog(),
   l: () => app.setLooping(!app.looping),
   t: () => time.tap(),
+  v: () => draw(echo.mode === 'pitch' ? 'level' : 'pitch'),
+  c: nextPalette,
   z: () => wave.focusSelection(),
   Z: () => wave.fit(),
   '[': () => step(-1),
@@ -547,7 +623,8 @@ async function restore(): Promise<void> {
     demo();
     return;
   }
-  show(demoVoice(), DEMO_NAME, saved?.selection);
+  if (saved?.name === DRUMS_NAME) show(demoDrums(), DRUMS_NAME, saved.selection);
+  else show(demoVoice(), DEMO_NAME, saved?.selection);
 }
 void restore();
 updateToolbar();

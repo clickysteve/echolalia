@@ -103,3 +103,54 @@ export function demoVoice(sampleRate = 44100): Audio {
   for (let i = 0; i < n; i++) out[i] = (out[i]! / peak) * 0.6;
   return { sampleRate, channels: [out] };
 }
+
+/** The built-in drummer: two bars at 100 BPM, with a hole at the end to put a fill in. */
+export function demoDrums(sampleRate = 44100): Audio {
+  const step = 60 / 100 / 4;
+  const out = new Float32Array(Math.round(33 * step * sampleRate));
+  let seed = 0x51ab3;
+  const noise = (): number => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 0x80000000 - 1;
+  };
+  const hit = (at: number, seconds: number, level: number, sound: (s: number) => number): void => {
+    const from = Math.round(at * step * sampleRate);
+    for (let i = 0; i < seconds * sampleRate && from + i < out.length; i++) out[from + i]! += level * sound(i / sampleRate);
+  };
+  const kick = (at: number, level = 1): void => hit(at, 0.32, level, (s) => Math.sin(2 * Math.PI * (48 * s + 3.2 * (1 - Math.exp(-s / 0.022)))) * Math.exp(-s / 0.09));
+  const snare = (at: number, level = 1): void => {
+    let a = 0;
+    let b = 0;
+    hit(at, 0.24, level * 0.8, (s) => {
+      // rattle: noise around 2 kHz; body: two notes of the skin
+      const y = noise() * 0.42 + 1.55 * a - 0.68 * b;
+      b = a;
+      a = y;
+      return y * 0.42 * Math.exp(-s / 0.055) + (Math.sin(2 * Math.PI * 188 * s) + 0.6 * Math.sin(2 * Math.PI * 331 * s)) * 0.5 * Math.exp(-s / 0.035);
+    });
+  };
+  const hat = (at: number, level = 1): void => {
+    let a = 0;
+    let b = 0;
+    hit(at, 0.06, level * 0.2, (s) => {
+      const x = noise();
+      const y = x - 2 * a + b;
+      b = a;
+      a = x;
+      return y * Math.exp(-s / 0.012);
+    });
+  };
+  for (const bar of [0, 16]) {
+    for (const s of [0, 7, 10]) kick(bar + s, s === 7 ? 0.7 : 1);
+    snare(bar + 4);
+    // the last snare is left ringing: everything after it is yours
+    snare(bar + 12);
+    for (let s = 2; s < (bar ? 12 : 16); s += 4) hat(bar + s, 1);
+  }
+  let peak = 0;
+  for (const v of out) peak = Math.max(peak, Math.abs(v));
+  for (let i = 0; i < out.length; i++) out[i] = (out[i]! / peak) * 0.8;
+  return { sampleRate, channels: [out] };
+}

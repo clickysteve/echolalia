@@ -237,8 +237,8 @@ describe('presets and saved settings', () => {
     const sel = findEndings(demo).at(-1)!;
     expect(new Set(FACTORY_PRESETS.map((p) => p.id)).size).toBe(FACTORY_PRESETS.length);
     for (const pre of FACTORY_PRESETS) {
-      const p = applyPreset({ ...DEFAULT_PARAMS, bpm: 93, method: 'chord' }, pre);
-      expect(p).toEqual({ ...pre.params, bpm: 93, method: 'chord' });
+      const p = applyPreset({ ...DEFAULT_PARAMS, bpm: 93, method: 'chord', key: 'F#' }, pre);
+      expect(p).toEqual({ ...pre.params, bpm: 93, method: 'chord', key: 'F#' });
       const { program } = renderCascade(demo, sel, { ...p, method: 'auto' });
       const peak = program.wet[0].reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       expect(peak).toBeGreaterThan(0.1);

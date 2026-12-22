@@ -22,18 +22,41 @@ export const DIVISIONS = {
   '1/16': 0.25,
   '1/16T': 1 / 6,
   '1/32': 0.125,
+  '1/32T': 1 / 12,
+  '1/64': 0.0625,
 } as const;
 export type Division = keyof typeof DIVISIONS;
 
-/** Scales the generated patterns can be snapped to (semitones above the fragment's own pitch). */
+/** Scales and chords the generated patterns can be snapped to (semitones above the home note: see KEY). */
 export const SCALES = {
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
   majorPentatonic: [0, 2, 4, 7, 9],
   minorPentatonic: [0, 3, 5, 7, 10],
+  blues: [0, 3, 5, 6, 7, 10],
+  harmonicMinor: [0, 2, 3, 5, 7, 8, 11],
+  majorChord: [0, 4, 7],
+  minorChord: [0, 3, 7],
+  seventhChord: [0, 4, 7, 10],
 } as const;
 export type Scale = keyof typeof SCALES;
+/** On these, UP and DOWN walk from chord tone to chord tone: an arpeggio. */
+export const CHORDS: readonly Scale[] = ['majorChord', 'minorChord', 'seventhChord'];
+
+/** Rhythms: the gaps between repetitions, in steps, round and round. */
+export const RHYTHMS = {
+  straight: [1],
+  gallop: [2, 1, 1],
+  tresillo: [3, 3, 2],
+  cinquillo: [2, 1, 2, 1, 2],
+  clave: [3, 3, 4, 2, 4],
+  charleston: [3, 5],
+  skip: [1, 1, 2],
+} as const;
+export type Rhythm = keyof typeof RHYTHMS;
+
+export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
 const ENUMS = {
   /** what the first gap is measured from: the fragment's start (keeps the rhythm) or its end */
@@ -48,6 +71,12 @@ const ENUMS = {
   spreadShape: ['pingpong', 'sweep', 'widen'],
   /** what the original does under the cascade */
   original: ['mix', 'duck', 'cut', 'insert'],
+  /** where the scale starts: the fragment's own note, the key of the recording, or a named key */
+  key: ['sung', 'song', ...NOTE_NAMES],
+  /** a second (and third) voice on every repetition, in the scale */
+  harmony: ['none', 'third', 'fifth', 'octave', 'triad'],
+  /** how the level moves over the cascade; draw = `levels` */
+  volume: ['fade', 'grow', 'swell', 'dip', 'accent', 'draw'],
 } as const;
 type Enum<K extends keyof typeof ENUMS> = (typeof ENUMS)[K][number];
 
@@ -60,19 +89,29 @@ export interface EchoParams {
   ms: number;
   /** each gap is this % shorter (+) or longer (-) than the last */
   rush: number;
+  rhythm: Rhythm;
+  /** how late every second step comes: 0 = even, 67 = triplets, 100 = dotted */
+  swing: number;
+  /** 0..100: small, repeatable unevenness of time, level and pitch */
+  human: number;
   anchor: Enum<'anchor'>;
   pattern: Enum<'pattern'>;
   /** semitones between steps */
   interval: number;
   scale: Scale;
+  key: Enum<'key'>;
+  harmony: Enum<'harmony'>;
   /** MAX_REPEATS semitone offsets, used when pattern is custom */
   custom: number[];
   mode: Enum<'mode'>;
   method: Enum<'method'>;
   /** STRETCH: 0 = formants move with the pitch, 100 = they stay (the same mouth sings) */
   formant: number;
-  /** % quieter each repetition is than the last */
+  volume: Enum<'volume'>;
+  /** % of level between one repetition and the next (how strong the accents are, for accent) */
   decay: number;
+  /** MAX_REPEATS levels in %, used when volume is draw; 0 is a rest */
+  levels: number[];
   spread: number;
   spreadShape: Enum<'spreadShape'>;
   attack: number;
@@ -100,6 +139,8 @@ export const NUMERIC = {
   bpm: { min: 30, max: 300, def: 120, unit: 'BPM' },
   ms: { min: 20, max: 2000, def: 250, unit: 'ms' },
   rush: { min: -40, max: 40, def: 0, unit: '%' },
+  swing: { min: 0, max: 100, def: 0, unit: '%' },
+  human: { min: 0, max: 100, def: 0, unit: '%' },
   interval: { min: 0, max: 12, def: 2, unit: 'st' },
   formant: { min: 0, max: 100, def: 60, unit: '%' },
   decay: { min: 0, max: 60, def: 14, unit: '%' },
@@ -117,15 +158,22 @@ export const DEFAULT_PARAMS: EchoParams = {
   division: '1/8',
   ms: 250,
   rush: 0,
+  rhythm: 'straight',
+  swing: 0,
+  human: 0,
   anchor: 'start',
   pattern: 'down',
   interval: 2,
   scale: 'major',
+  key: 'song',
+  harmony: 'none',
   custom: new Array<number>(MAX_REPEATS).fill(0),
   mode: 'stretch',
   method: 'auto',
   formant: 60,
+  volume: 'fade',
   decay: 14,
+  levels: new Array<number>(MAX_REPEATS).fill(100),
   spread: 40,
   spreadShape: 'pingpong',
   attack: 6,
@@ -142,7 +190,7 @@ export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo
 /** A complete, valid parameter set from anything (a saved preset, an old version, damaged JSON). */
 export function repairParams(raw: unknown, base: EchoParams = DEFAULT_PARAMS): EchoParams {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const out = { ...base, custom: [...base.custom] } as EchoParams & Record<string, unknown>;
+  const out = { ...base, custom: [...base.custom], levels: [...base.levels] } as EchoParams & Record<string, unknown>;
   for (const [id, p] of Object.entries(NUMERIC) as [NumericId, NumericParam][]) {
     const v = src[id];
     if (typeof v === 'number' && Number.isFinite(v)) out[id] = clamp(p.int ? Math.round(v) : v, p.min, p.max);
@@ -151,13 +199,18 @@ export function repairParams(raw: unknown, base: EchoParams = DEFAULT_PARAMS): E
   if (typeof src.sync === 'boolean') out.sync = src.sync;
   if (typeof src.division === 'string' && Object.hasOwn(DIVISIONS, src.division)) out.division = src.division as Division;
   if (typeof src.scale === 'string' && Object.hasOwn(SCALES, src.scale)) out.scale = src.scale as Scale;
+  if (typeof src.rhythm === 'string' && Object.hasOwn(RHYTHMS, src.rhythm)) out.rhythm = src.rhythm as Rhythm;
   if (typeof src.character === 'string') out.character = src.character;
   if (Array.isArray(src.custom)) out.custom = expandSequence(src.custom);
+  if (Array.isArray(src.levels)) out.levels = expandLevels(src.levels);
   return out;
 }
 
+const expand = (steps: readonly unknown[], lo: number, hi: number, empty: number): number[] => {
+  const ok = steps.map((v) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : empty));
+  return Array.from({ length: MAX_REPEATS }, (_, i) => (ok.length ? ok[i % ok.length]! : empty));
+};
 /** A full-length custom sequence: the given steps, repeated to fill it. */
-export function expandSequence(steps: readonly unknown[]): number[] {
-  const ok = steps.map((v) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, -MAX_SEMITONES, MAX_SEMITONES) : 0));
-  return Array.from({ length: MAX_REPEATS }, (_, i) => (ok.length ? ok[i % ok.length]! : 0));
-}
+export const expandSequence = (steps: readonly unknown[]): number[] => expand(steps, -MAX_SEMITONES, MAX_SEMITONES, 0);
+/** The same for drawn levels, in %. */
+export const expandLevels = (steps: readonly unknown[]): number[] => expand(steps, 0, 100, 100);

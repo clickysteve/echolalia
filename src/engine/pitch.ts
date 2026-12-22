@@ -1,51 +1,120 @@
-/** Pitch arithmetic: semitones, ratios and the melodic patterns. */
-import { clamp, MAX_REPEATS, MAX_SEMITONES, SCALES, type EchoParams, type Scale } from './params';
+/** Pitch arithmetic: semitones, ratios, keys and the melodic patterns. */
+import { CHORDS, clamp, MAX_REPEATS, MAX_SEMITONES, NOTE_NAMES, SCALES, type EchoParams, type Scale } from './params';
 
 export const semitonesToRatio = (st: number): number => Math.pow(2, st / 12);
 
+export interface Key {
+  /** 0 = C .. 11 = B */
+  root: number;
+  minor: boolean;
+}
+/** What was heard in the recording: the fragment's note and the song's key, when they are clear. */
+export interface Tuning {
+  /** MIDI note number, with its fraction */
+  note: number | null;
+  song: Key | null;
+}
+export const UNTUNED: Tuning = { note: null, song: null };
+
+const mod12 = (n: number): number => ((n % 12) + 12) % 12;
+export const noteName = (midi: number): string => `${NOTE_NAMES[mod12(Math.round(midi))]}${Math.floor(Math.round(midi) / 12) - 1}`;
+export const keyName = (k: Key): string => `${NOTE_NAMES[k.root]} ${k.minor ? 'MINOR' : 'MAJOR'}`;
+
+const MINORISH: readonly Scale[] = ['minor', 'minorPentatonic', 'blues', 'harmonicMinor', 'minorChord'];
+const MAJORISH: readonly Scale[] = ['major', 'majorPentatonic', 'majorChord'];
+
 /**
- * The nearest note of a scale rooted on the fragment's own pitch. A tie goes away from the root,
- * so a run of whole tones keeps moving instead of sticking on a note.
+ * The scale's first note, in semitones above the fragment's own (0..11). A minor scale on a song
+ * in a major key starts on its relative minor (and the other way round), so it still fits.
  */
-export function snapToScale(st: number, scale: Scale): number {
-  if (scale === 'chromatic') return st;
+export function homeOffset(p: Pick<EchoParams, 'key' | 'scale'>, t: Tuning): number {
+  if (p.key === 'sung' || t.note === null) return 0;
+  let root: number;
+  if (p.key === 'song') {
+    if (!t.song) return 0;
+    root = t.song.root;
+    if (t.song.minor && MAJORISH.includes(p.scale)) root += 3;
+    else if (!t.song.minor && MINORISH.includes(p.scale)) root -= 3;
+  } else root = NOTE_NAMES.indexOf(p.key);
+  return mod12(root - Math.round(t.note));
+}
+
+/** Every note of the scale within the pitch limits, low to high. */
+function scaleNotes(scale: Scale, home: number): number[] {
   const tones: readonly number[] = SCALES[scale];
-  const octave = Math.floor(st / 12) * 12;
+  const out: number[] = [];
+  for (let n = -MAX_SEMITONES; n <= MAX_SEMITONES; n++) if (tones.includes(mod12(n - home))) out.push(n);
+  return out;
+}
+
+/**
+ * The nearest note of a scale that starts `home` semitones above the fragment's pitch. A tie goes
+ * away from the fragment, so a run of whole tones keeps moving instead of sticking on a note.
+ */
+export function snapToScale(st: number, scale: Scale, home = 0): number {
+  if (scale === 'chromatic') return st;
   let best = 0;
   let bestD = Infinity;
-  for (const o of [octave - 12, octave, octave + 12]) {
-    for (const t of tones) {
-      const n = o + t;
-      const d = Math.abs(n - st);
-      if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && Math.abs(n) > Math.abs(best))) {
-        best = n;
-        bestD = d;
-      }
+  for (const n of scaleNotes(scale, home)) {
+    const d = Math.abs(n - st);
+    if (d < bestD - 1e-9 || (Math.abs(d - bestD) <= 1e-9 && Math.abs(n) > Math.abs(best))) {
+      best = n;
+      bestD = d;
     }
   }
   return best;
 }
 
-/** The pitch of repetition `i` (0 = the first repetition; the original itself is always 0 semitones). */
-export function offsetAt(p: Pick<EchoParams, 'pattern' | 'interval' | 'scale' | 'custom'>, i: number): number {
-  let st: number;
-  switch (p.pattern) {
-    case 'custom':
-      return clamp(p.custom[i] ?? 0, -MAX_SEMITONES, MAX_SEMITONES);
-    case 'up':
-      st = p.interval * (i + 1);
-      break;
-    case 'alternate':
-      st = i % 2 ? -p.interval : p.interval;
-      break;
-    default:
-      st = -p.interval * (i + 1);
-  }
-  const lim = clamp(st, -MAX_SEMITONES, MAX_SEMITONES);
-  return clamp(snapToScale(lim, p.scale), -MAX_SEMITONES, MAX_SEMITONES) + 0;
+type Melody = Pick<EchoParams, 'pattern' | 'interval' | 'scale' | 'custom' | 'key'>;
+
+/** An arpeggio: the chord tone nearest to one step further on, always a new one; it turns round at the limits. */
+function arpeggio(p: Melody, home: number, count: number): number[] {
+  const notes = scaleNotes(p.scale, home);
+  let dir = p.pattern === 'up' ? 1 : -1;
+  let at = 0;
+  return Array.from({ length: count }, () => {
+    if (p.interval === 0) return 0;
+    let ahead = notes.filter((n) => dir * (n - at) > 0);
+    if (!ahead.length) {
+      dir = -dir;
+      ahead = notes.filter((n) => dir * (n - at) > 0);
+    }
+    const want = at + dir * p.interval;
+    at = ahead.reduce((best, n) => (Math.abs(n - want) < Math.abs(best - want) || (Math.abs(n - want) === Math.abs(best - want) && dir * (n - best) > 0) ? n : best));
+    return at;
+  });
 }
 
-export const patternOffsets = (p: Pick<EchoParams, 'pattern' | 'interval' | 'scale' | 'custom'>, count: number): number[] => Array.from({ length: count }, (_, i) => offsetAt(p, i));
+/** The pitch of each repetition (0 = the first; the original itself is always 0 semitones). */
+export function patternOffsets(p: Melody, count: number, t: Tuning = UNTUNED): number[] {
+  if (p.pattern === 'custom') return Array.from({ length: count }, (_, i) => clamp(p.custom[i] ?? 0, -MAX_SEMITONES, MAX_SEMITONES));
+  const home = homeOffset(p, t);
+  if (p.pattern !== 'alternate' && CHORDS.includes(p.scale)) return arpeggio(p, home, count);
+  return Array.from({ length: count }, (_, i) => {
+    const st = p.pattern === 'alternate' ? (i % 2 ? -p.interval : p.interval) : (p.pattern === 'up' ? 1 : -1) * p.interval * (i + 1);
+    return snapToScale(clamp(st, -MAX_SEMITONES, MAX_SEMITONES), p.scale, home) + 0;
+  });
+}
+
+export const offsetAt = (p: Melody, i: number, t: Tuning = UNTUNED): number => patternOffsets(p, i + 1, t)[i]!;
 
 /** The current pattern as an editable custom sequence (what you hear, then continued to full length). */
-export const toCustom = (p: EchoParams): number[] => patternOffsets(p, MAX_REPEATS);
+export const toCustom = (p: EchoParams, t: Tuning = UNTUNED): number[] => patternOffsets(p, MAX_REPEATS, t);
+
+/** The notes sung along with a repetition at `st`, in semitones from the fragment. */
+export function harmonyNotes(p: Pick<EchoParams, 'harmony' | 'scale' | 'key'>, st: number, t: Tuning = UNTUNED): number[] {
+  if (p.harmony === 'none') return [];
+  const fits = (n: number): boolean => n <= MAX_SEMITONES;
+  if (p.harmony === 'octave') return [st + 12].filter(fits);
+  // chords and pentatonics have no third on every note: harmonise in the seven-note scale around them
+  const { scale } = p;
+  const seven: Scale = scale === 'harmonicMinor' ? scale : MINORISH.includes(scale) ? 'minor' : 'major';
+  const notes = scaleNotes(seven, homeOffset(p, t));
+  const here = notes.indexOf(snapToScale(st, seven, homeOffset(p, t)));
+  // a note drawn between two of the scale keeps its distance from its neighbour
+  const above = (degrees: number): number | undefined => {
+    const n = notes[here + degrees];
+    return n === undefined ? undefined : st + n - notes[here]!;
+  };
+  return (p.harmony === 'third' ? [above(2)] : p.harmony === 'fifth' ? [above(4)] : [above(2), above(4)]).filter((n): n is number => n !== undefined && fits(n));
+}

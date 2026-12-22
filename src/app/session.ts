@@ -3,6 +3,7 @@
  * storage), the selection, the settings and your presets. All of it stays in this browser.
  */
 import { IndexedDbSampleStore, sampleFromBytes } from '@slopfactory/core/storage';
+import { LISTEN, type Listen } from './app';
 import { presetParams, repairParams, type EchoParams, type Fragment, type PresetParams } from '../engine';
 
 const SESSION = 'echolalia.session';
@@ -15,6 +16,7 @@ export interface Session {
   selection: Fragment;
   params: EchoParams;
   presetId: string | null;
+  listen: Listen;
 }
 
 export interface UserPreset {
@@ -40,9 +42,10 @@ const write = (key: string, value: unknown): boolean => {
 };
 
 export function loadSession(): Session | null {
+  // (a session from before there were keys keeps the notes it had: `key: 'sung'` below)
   const s = read(SESSION) as Partial<Session> | null;
   if (!s || typeof s !== 'object' || !s.selection || !Number.isFinite(s.selection.start) || !Number.isFinite(s.selection.end)) return null;
-  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams(s.params), presetId: typeof s.presetId === 'string' ? s.presetId : null };
+  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words' };
 }
 export const saveSession = (s: Session): boolean => write(SESSION, s);
 

@@ -104,14 +104,104 @@ test('loads a file, finds the held vowel, and exports it with the original intac
   expect(Math.abs(kept / sum(source) - 1)).toBeLessThan(1e-6);
 });
 
+test('exports the repetitions alone, from the first one', async ({ app }) => {
+  await load(app);
+  const { plan } = await state(app);
+  const { name, audio } = await exported(app, ['REPETITIONS ONLY']);
+  expect(name).toMatch(/_repeats\.wav$/);
+  expect(audio.frames).toBe(plan!.wetEnd - plan!.wetStart);
+  // it sounds at once, and is the same sound as in the lined-up file
+  expect(peak(audio.channels[0]!, 0, 0.03 * SR)).toBeGreaterThan(0.05);
+  const whole = await exported(app, ['REPETITIONS, IN PLACE']);
+  expect(audio.channels[0]).toEqual(whole.audio.channels[0]!.slice(plan!.wetStart, plan!.wetEnd));
+});
+
 test('exports the repetitions alone, lined up with the recording', async ({ app }) => {
   await load(app);
   const { plan } = await state(app);
-  const { name, audio } = await exported(app, ['REPETITIONS ONLY', '16 BIT']);
-  expect(name).toContain('_repeats');
+  const { name, audio } = await exported(app, ['REPETITIONS, IN PLACE', '16 BIT']);
+  expect(name).toContain('_repeats-in-place');
   expect(audio.frames).toBe(plan!.total);
   expect(peak(audio.channels[0]!, 0, plan!.wetStart)).toBe(0);
   expect(peak(audio.channels[0]!, plan!.wetStart, plan!.wetStart + 0.1 * SR)).toBeGreaterThan(0.05);
+});
+
+/** Choose from one of the drop-downs. */
+async function choose(page: Page, name: string, option: string): Promise<void> {
+  await page.getByRole('combobox', { name, exact: true }).click();
+  await page.locator('.msel-list').getByText(option, { exact: true }).click();
+}
+
+test('drums: the demo, the kind of drum, the tempo and a roll', async ({ app }) => {
+  await button(app, 'DEMO').click();
+  await ready(app);
+  let s = await state(app);
+  expect(s.name).toBe('Two bars (demo)');
+  // the last snare, on step 28 of 32 at 100 BPM
+  expect(s.selection.start / s.sampleRate).toBeCloseTo(28 * 0.15, 2);
+  await app.evaluate(() => window.echolalia.set({ bpm: 77 }));
+  await button(app, 'FIND').click();
+  await expect.poll(async () => (await state(app)).params.bpm).toBe(100);
+  await app.locator('.presetlist .row', { hasText: 'Snare Roll' }).click();
+  await ready(app);
+  s = await state(app);
+  expect(s.method).toBe('tape');
+  const gains = s.plan!.reps.map((r) => r.gain);
+  expect(gains.at(-1)! / gains[0]!).toBeGreaterThan(5);
+  await choose(app, 'Listen for', 'KICKS');
+  await ready(app);
+  expect((await state(app)).selection.start / s.sampleRate).toBeCloseTo(26 * 0.15, 2);
+  // and it is all there after a reload
+  await app.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  const before = await state(app);
+  await app.reload();
+  await ready(app);
+  expect(await state(app)).toMatchObject({ name: before.name, selection: before.selection, params: before.params });
+  expect(await app.evaluate(() => window.echolalia.listen)).toBe('kick');
+});
+
+test('volume: shapes, and drawing one', async ({ app }) => {
+  await choose(app, 'Volume shape', 'GROWS');
+  await ready(app);
+  const { plan } = await state(app);
+  expect(plan!.reps.at(-1)!.gain).toBe(1);
+  expect(plan!.reps[0]!.gain).toBeLessThan(0.6);
+  await button(app, 'DRAW VOLUME').click();
+  const echo = app.getByLabel('Repetitions: pitch over time');
+  const box = (await echo.boundingBox())!;
+  const span = plan!.wetEnd - plan!.fragment.start;
+  const x = (i: number) => box.x + ((26 + ((plan!.reps[i]!.start + plan!.reps[i]!.length / 3 - plan!.fragment.start) / span) * (636 - 32)) / 636) * box.width;
+  // to the ground: a rest
+  await app.mouse.move(x(2), box.y + box.height * 0.5);
+  await app.mouse.down();
+  await app.mouse.move(x(2), box.y + box.height * 0.95, { steps: 4 });
+  await app.mouse.up();
+  await ready(app);
+  const s = await state(app);
+  expect(s.params.volume).toBe('draw');
+  expect(s.plan!.reps[2]!.gain).toBe(0);
+  expect(s.plan!.reps[1]!.gain).toBeCloseTo(plan!.reps[1]!.gain, 1);
+  expect(s.plan!.reps.map((r) => r.semitones)).toEqual(plan!.reps.map((r) => r.semitones));
+});
+
+test('colours: the switcher, the editor, and a reload', async ({ app }) => {
+  const css = (name: string) => app.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+  const menu = async (item: string) => {
+    await app.locator('#menubar .menu', { hasText: 'Colours' }).click();
+    await app.getByRole('menuitem', { name: item }).click();
+  };
+  expect(await css('--c-pitch')).not.toBe(await css('--c-time'));
+  await menu('Neon Tongue');
+  expect(await css('--paper')).toBe('#141226');
+  await menu('Customise');
+  await app.getByLabel('Pitch hex colour').fill('#00ff00');
+  await app.keyboard.press('Enter');
+  await expect.poll(() => css('--c-pitch')).toBe('#00ff00');
+  await app.reload();
+  await ready(app);
+  expect(await css('--c-pitch')).toBe('#00ff00');
+  await menu('Atari');
+  expect(await css('--c-pitch')).toBe('#000000');
 });
 
 test('drag selects, edges trim, and one drag is one undo', async ({ app }) => {
