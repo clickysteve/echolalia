@@ -57,7 +57,7 @@ change of speed.
    to the RMS of the fragment. DECAY then means what it says.
 2. **Envelope.** Raised-cosine attack and release, always reaching silence at both ends. If the sound
    is too short for both they shrink in proportion.
-3. **Pan.** Equal power. A stereo fragment keeps its own image, moved to its place.
+3. **Pan.** Equal power. On a stereo fragment it is a balance: the far channel gets quieter, not folded over.
 4. **CHARACTER.** Slop Factory Core's output FX on the finished cascade, never on the original. Its
    noise is seeded, so the same settings give the same file.
 5. **Mix.** At the middle both are at full level: a cascade adds to a performance, it does not
