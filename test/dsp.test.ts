@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FragmentVoices, semitonesToRatio, envelopeAt, panGains } from '../src/engine';
-import { fft } from '../src/engine/dsp/fft';
-import { resample } from '../src/engine/dsp/sinc';
-import { trackPeriods } from '../src/engine/dsp/period';
+import { fft, resample, trackPeriods } from './parts';
 import { audio, centsOff, level, middle, peakHz, rmsOf, sine, SR, vowel } from './signals';
 
 const whole = (x: Float32Array) => ({ start: Math.round(x.length * 0.2), end: Math.round(x.length * 0.8) });
@@ -56,8 +54,7 @@ describe('STRETCH', () => {
   it.each([90, 150, 220, 330, 520, 800])('tracks a %i Hz voice', (hz) => {
     const t = trackPeriods(vowel(hz, 0.4), SR);
     expect(t.voiced).toBeGreaterThan(0.9);
-    const mid = t.periods[t.periods.length >> 1]!;
-    expect(Math.abs(centsOff(SR / mid, hz))).toBeLessThan(25);
+    expect(Math.abs(centsOff(SR / t.middle, hz))).toBeLessThan(25);
   });
 
   for (const method of ['voice', 'chord'] as const) {

@@ -3,6 +3,7 @@
  * later requests replace each other, so a dragged slider never builds up a queue.
  */
 import type { EchoParams, Fragment } from '../engine';
+import { engineBytes } from '../engine/bytes';
 import type { Audio } from '../engine/voice';
 import type { ExportWhat, FromWorker, RenderReply, ToWorker } from './protocol';
 import type { BitDepth } from './wav';
@@ -20,6 +21,7 @@ export class Renderer {
     private onRender: (r: RenderReply) => void,
     private onError: (message: string) => void,
   ) {
+    this.send({ type: 'engine', bytes: engineBytes() });
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.receive(e.data);
     this.worker.onerror = (e) => {
       this.busy = false;

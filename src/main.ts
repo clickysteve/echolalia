@@ -7,7 +7,8 @@ import { keepSource, loadSession, saveSession, storedSource } from './app/sessio
 import type { ExportWhat } from './audio/protocol';
 import { Recorder } from './audio/recorder';
 import { encodeWav24, type BitDepth } from './audio/wav';
-import { DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
+import { boot, DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
+import { engineBytes } from './engine/bytes';
 import { demoVoice } from './engine/demo';
 import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './ui/controls';
 import { alertDialog, closeDialog, dialogOpen, openDialog } from './ui/dialogs';
@@ -27,6 +28,8 @@ const MB = 1024 * 1024;
 const LIMITS = { maxBytes: 250 * MB, maxSeconds: 600 };
 const DEMO_NAME = 'Today (demo)';
 const GREETING = 'Pick the end of a word. Press Space.';
+
+await boot(engineBytes());
 
 // ------------------------------------------------------------------ screen
 const palettes = installPalette();

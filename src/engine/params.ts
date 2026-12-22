@@ -1,7 +1,8 @@
 /**
  * Every setting of the effect, as one flat, serialisable object, plus a table describing the
  * continuous ones (range, unit, default). Flat primitives on purpose: a plugin or a MIDI map can
- * address each by id, and a preset is plain JSON.
+ * address each by id, and a preset is plain JSON. The engine has the same table (engine/src/params.cpp),
+ * and test/engine.test.ts fails if the two ever disagree.
  */
 export const MAX_REPEATS = 32;
 /** Pitch limit either way, in semitones (tape at -24 is quarter speed). */
@@ -43,7 +44,10 @@ export const KEYS = [
 ] as const;
 export type Key = (typeof KEYS)[number];
 
-const ENUMS = {
+/** CHARACTER: finishes for the repetitions, as Slop Factory Core has them. */
+export const CHARACTER_IDS = ['clean', '12bit', 'bitcrush', 'rate', 'drive', 'cassette', 'vinyl', 'radio'] as const;
+
+export const ENUMS = {
   /** what the first gap is measured from: the fragment's start (keeps the rhythm) or its end */
   anchor: ['start', 'end'],
   pattern: ['down', 'up', 'alternate', 'custom'],
@@ -93,7 +97,7 @@ export interface EchoParams {
   /** 0 = original only, 50 = both at full level, 100 = cascade only */
   mix: number;
   original: Enum<'original'>;
-  /** a Slop Factory Core FX preset applied to the cascade only */
+  /** one of CHARACTER_IDS, applied to the cascade only */
   character: string;
 }
 

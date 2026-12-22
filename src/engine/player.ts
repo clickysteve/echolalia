@@ -1,17 +1,12 @@
 /**
- * Real-time playback of a Program, block by block, with no browser in it (the AudioWorklet is a
- * thin shell around this). Every discontinuity (start, stop, seek, loop, new settings) is a short
- * crossfade between two read positions, so nothing clicks while you turn the knobs.
+ * Real-time playback of a Program, block by block (the AudioWorklet is a thin shell around this).
+ * Every discontinuity (start, stop, seek, loop, new settings) is a short crossfade, so nothing
+ * clicks while you turn the knobs.
  */
-import { readProgram, type Program } from './program';
+import { uploadProgram, type Program } from './program';
+import { engine, floats } from './wasm';
 
 export const SWAP_FADE = 512;
-
-interface Head {
-  /** null = silence */
-  program: Program | null;
-  pos: number;
-}
 
 export interface Loop {
   start: number;
@@ -19,96 +14,59 @@ export interface Loop {
 }
 
 export class ProgramPlayer {
-  private source: readonly Float32Array[] = [];
-  private head: Head = { program: null, pos: 0 };
-  private old: Head | null = null;
-  private fade = 0;
-  /** a change that arrived during a crossfade waits for it to finish */
-  private waiting: Program | null = null;
-  private loop: Loop | null = null;
-  private tl = new Float32Array(128);
-  private tr = new Float32Array(128);
+  private readonly handle = engine().playerNew!();
+  private room = 0;
+  private l = 0;
+  private r = 0;
 
   get playing(): boolean {
-    return this.head.program !== null;
+    return engine().playerPlaying!(this.handle) !== 0;
   }
   get position(): number {
-    return this.head.pos;
+    return engine().playerPosition!(this.handle);
   }
 
   setSource(channels: readonly Float32Array[]): void {
-    this.source = channels;
-    this.head = { program: null, pos: 0 };
-    this.old = null;
-    this.waiting = null;
+    const e = engine();
+    e.playerSource!(this.handle, channels.length, channels[0]!.length);
+    channels.forEach((c, i) => floats(e.playerAudio!(this.handle, i), c.length).set(c));
+    e.playerReady!(this.handle);
   }
 
-  private jump(to: Head): void {
-    this.old = this.head;
-    this.head = to;
-    this.fade = SWAP_FADE;
+  private with(program: Program, use: (handle: number) => void): void {
+    const p = uploadProgram(program);
+    use(p);
+    // the player keeps it for as long as it needs it
+    engine().programFree!(p);
   }
 
   play(program: Program, from: number, loop: Loop | null): void {
-    this.waiting = null;
-    this.loop = loop;
-    this.jump({ program, pos: Math.max(0, Math.round(from)) });
+    this.with(program, (p) => engine().playerPlay!(this.handle, p, Math.max(0, Math.round(from)), loop?.start ?? 0, loop?.end ?? 0));
   }
-
   stop(): void {
-    this.waiting = null;
-    if (this.playing) this.jump({ program: null, pos: this.head.pos });
+    engine().playerStop!(this.handle);
   }
-
   /** New settings: carry on from the same place. */
   update(program: Program, loop: Loop | null): void {
-    if (!this.playing) return;
-    this.loop = loop;
-    if (this.fade > 0) this.waiting = program;
-    else this.jump({ program, pos: this.head.pos });
+    if (this.playing) this.with(program, (p) => engine().playerUpdate!(this.handle, p, loop?.start ?? 0, loop?.end ?? 0));
   }
-
   setLoop(loop: Loop | null): void {
-    this.loop = loop;
-  }
-
-  private read(h: Head, L: Float32Array, R: Float32Array, n: number): void {
-    if (h.program) readProgram(h.program, this.source, h.pos, L, R, n);
-    else {
-      L.fill(0, 0, n);
-      R.fill(0, 0, n);
-    }
-    h.pos += n;
+    engine().playerLoop!(this.handle, loop?.start ?? 0, loop?.end ?? 0);
   }
 
   /** Fill L and R. Returns false when there is nothing left to play. */
   process(L: Float32Array, R: Float32Array): boolean {
+    const e = engine();
     const n = L.length;
-    if (this.tl.length < n) {
-      this.tl = new Float32Array(n);
-      this.tr = new Float32Array(n);
+    if (this.room < n) {
+      if (this.room) for (const at of [this.l, this.r]) e.release!(at);
+      this.l = e.alloc!(n * 4);
+      this.r = e.alloc!(n * 4);
+      this.room = n;
     }
-    if (this.waiting && this.fade <= 0) {
-      const program = this.waiting;
-      this.waiting = null;
-      this.jump({ program, pos: this.head.pos });
-    }
-    const { head, loop } = this;
-    if (head.program && this.fade <= 0) {
-      if (loop && head.pos >= loop.end) this.jump({ program: head.program, pos: loop.start });
-      else if (!loop && head.pos >= head.program.total) this.head = { program: null, pos: head.pos };
-    }
-    this.read(this.head, L, R, n);
-    if (this.fade > 0 && this.old) {
-      this.read(this.old, this.tl, this.tr, n);
-      for (let i = 0; i < n; i++) {
-        const g = Math.max(0, this.fade - i) / SWAP_FADE;
-        L[i] = L[i]! * (1 - g) + this.tl[i]! * g;
-        R[i] = R[i]! * (1 - g) + this.tr[i]! * g;
-      }
-      this.fade -= n;
-      if (this.fade <= 0) this.old = null;
-    }
-    return this.playing || this.fade > 0;
+    const more = e.playerProcess!(this.handle, this.l, this.r, n) !== 0;
+    L.set(floats(this.l, n));
+    R.set(floats(this.r, n));
+    return more;
   }
 }

@@ -2,8 +2,8 @@
  * From settings to a plan: when each repetition starts, how long it sounds, its pitch, level and
  * place, and what the original recording does meanwhile. Pure arithmetic in frames; no audio.
  */
-import { clamp, DIVISIONS, MAX_FRAGMENT_SECONDS, MIN_FRAGMENT_SECONDS, type EchoParams } from './params';
-import { patternOffsets, semitonesToRatio } from './pitch';
+import { MAX_REPEATS, type EchoParams } from './params';
+import { doubles, engine, scratch } from './wasm';
 
 /** A half-open range of frames in the source. */
 export interface Fragment {
@@ -52,86 +52,61 @@ export interface Plan {
 }
 
 /** The gap between repetitions, in seconds. */
-export function stepSeconds(p: Pick<EchoParams, 'sync' | 'bpm' | 'division' | 'ms'>): number {
-  return p.sync ? (60 / p.bpm) * DIVISIONS[p.division] : p.ms / 1000;
-}
+export const stepSeconds = (p: EchoParams): number => scratch((s) => engine().step!(s.params(p)));
 
 /** Onsets of `count` repetitions in seconds after the anchor, plus the one after the last (where the bar "resolves"). */
 export function onsets(p: EchoParams, count: number): number[] {
-  const out: number[] = [];
-  let gap = stepSeconds(p);
-  let t = p.anchor === 'end' ? 0 : gap;
-  for (let i = 0; i <= count; i++) {
-    out.push(t);
-    if (p.anchor === 'start' || i > 0) gap *= 1 - p.rush / 100;
-    // the floor keeps a long accelerando rhythmic instead of collapsing into one lump
-    gap = Math.max(0.01, gap);
-    t += gap;
-  }
-  return out;
+  return scratch((s) => {
+    const out = s.doubles(count + 1);
+    engine().onsetsOf!(s.params(p), count, out);
+    return [...doubles(out, count + 1)];
+  });
 }
 
 /** Clamp a selection to the source and to the allowed fragment length. */
 export function clampFragment(f: Fragment, frames: number, sampleRate: number): Fragment {
-  const min = Math.min(frames, Math.max(1, Math.round(MIN_FRAGMENT_SECONDS * sampleRate)));
-  const max = Math.round(MAX_FRAGMENT_SECONDS * sampleRate);
-  const a = Math.round(Math.min(f.start, f.end));
-  const b = Math.round(Math.max(f.start, f.end));
-  const start = clamp(a, 0, frames - min);
-  return { start, end: clamp(b, start + min, Math.min(frames, start + max)) };
+  return scratch((s) => {
+    const out = s.doubles(2);
+    engine().clampTo!(f.start, f.end, frames, sampleRate, out);
+    const [start, end] = doubles(out, 2);
+    return { start: start!, end: end! };
+  });
 }
 
-export function panAt(p: Pick<EchoParams, 'spread' | 'spreadShape'>, i: number, count: number): number {
-  const amount = p.spread / 100;
-  const side = i % 2 ? 1 : -1;
-  if (p.spreadShape === 'sweep') return count > 1 ? amount * ((2 * i) / (count - 1) - 1) : 0;
-  if (p.spreadShape === 'widen') return side * amount * ((i + 1) / count);
-  return side * amount;
-}
+/** Enough numbers for any plan. */
+export const PLAN_SIZE = 12 + 6 * MAX_REPEATS + 1 + 5 * 2;
 
-const DUCK_GAIN = Math.pow(10, -12 / 20);
+/** The engine's `writePlan`, read back. */
+export function decodePlan(v: Float64Array, sampleRate: number): Plan {
+  const [start, end, sung, wetStart, wetEnd, total, ducks, from, to, gain, fade, count] = v as unknown as number[];
+  let at = 12;
+  const reps = Array.from({ length: count! }, (_, index): Repetition => {
+    const [s, length, semitones, g, pan, reversed] = v.subarray(at, (at += 6)) as unknown as number[];
+    return { index, start: s!, length: length!, semitones: semitones! + 0, gain: g!, pan: pan! + 0, reversed: reversed === 1 };
+  });
+  const dry = Array.from({ length: v[at++]! }, (): DrySegment => {
+    const [a, src, length, fadeIn, fadeOut] = v.subarray(at, (at += 5)) as unknown as number[];
+    return { at: a!, src: src!, length: length!, fadeIn: fadeIn!, fadeOut: fadeOut! };
+  });
+  return {
+    sampleRate,
+    fragment: { start: start!, end: end! },
+    sung: Number.isNaN(sung) ? null : sung!,
+    reps,
+    dry,
+    duck: ducks ? { from: from!, to: to!, gain: gain!, fade: fade! } : null,
+    wetStart: wetStart!,
+    wetEnd: wetEnd!,
+    total: total!,
+  };
+}
 
 export function planCascade(sourceFrames: number, sampleRate: number, selection: Fragment, p: EchoParams, sung: number | null = null): Plan {
-  const fragment = clampFragment(selection, sourceFrames, sampleRate);
-  const natural = fragment.end - fragment.start;
-  const anchor = p.anchor === 'end' ? fragment.end : fragment.start;
-  // rounded from exact times, so rounding never accumulates into drift
-  const at = onsets(p, p.repeats).map((t) => anchor + Math.round(t * sampleRate));
-  const pitches = patternOffsets(p, p.repeats, sung);
-  const reps = pitches.map((semitones, i): Repetition => {
-    const start = at[i]!;
-    const full = p.mode === 'tape' ? Math.max(1, Math.round(natural / semitonesToRatio(semitones))) : natural;
-    const last = i === p.repeats - 1;
-    return {
-      index: i,
-      start,
-      length: p.tails === 'cut' && !last ? Math.min(full, at[i + 1]! - start) : full,
-      semitones,
-      gain: Math.pow(1 - p.decay / 100, i),
-      pan: panAt(p, i, p.repeats),
-      reversed: p.reverse === 'all' || (p.reverse === 'alternate' && i % 2 === 0),
-    };
+  return scratch((s) => {
+    const out = s.doubles(PLAN_SIZE);
+    engine().plan!(s.params(p), sourceFrames, sampleRate, selection.start, selection.end, sung ?? NaN, out);
+    return decodePlan(doubles(out, PLAN_SIZE), sampleRate);
   });
-  const wetStart = reps[0]!.start;
-  const wetEnd = reps.reduce((m, r) => Math.max(m, r.start + r.length), 0);
-  const resume = at[p.repeats]!;
-  const fade = Math.round(0.006 * sampleRate);
-
-  let dry: DrySegment[] = [{ at: 0, src: 0, length: sourceFrames, fadeIn: 0, fadeOut: 0 }];
-  let duck: Plan['duck'] = null;
-  if (p.original === 'insert') {
-    // open a gap after the fragment, on the grid, and carry on afterwards
-    const cut = fragment.end;
-    if (resume > cut) {
-      dry = [{ at: 0, src: 0, length: cut, fadeIn: 0, fadeOut: Math.min(fade, cut) }];
-      const rest = sourceFrames - cut;
-      if (rest > 0) dry.push({ at: resume, src: cut, length: rest, fadeIn: Math.min(fade, rest), fadeOut: 0 });
-    }
-  } else if (p.original !== 'mix') {
-    duck = { from: wetStart, to: resume, gain: p.original === 'cut' ? 0 : DUCK_GAIN, fade };
-  }
-  const lastDry = dry[dry.length - 1]!;
-  return { sampleRate, fragment, sung, reps, dry, duck, wetStart, wetEnd, total: Math.max(lastDry.at + lastDry.length, wetEnd) };
 }
 
 /** The source frame sounding (dry) at an output frame, or null while the original is paused. */

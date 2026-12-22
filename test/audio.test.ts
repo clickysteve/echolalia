@@ -1,9 +1,9 @@
 import { decodeSample } from '@slopfactory/core/sampler';
 import { wavInfo } from '@slopfactory/core/export';
 import { describe, expect, it } from 'vitest';
-import { applyCharacter, CHARACTERS } from '../src/audio/character';
+import { cleanFx, FX_PRESETS, processBuffers } from '@slopfactory/core/dsp';
 import { encodeWav, encodeWav24 } from '../src/audio/wav';
-import { FACTORY_PRESETS } from '../src/engine';
+import { applyCharacter, CHARACTER_IDS, FACTORY_PRESETS } from '../src/engine';
 import { sine, SR } from './signals';
 
 describe('WAV files', () => {
@@ -32,23 +32,24 @@ describe('CHARACTER', () => {
 
   it('leaves the clean cascade alone', () => {
     const w = wet();
-    expect(applyCharacter(w, SR, 'clean')).toBe(w);
-    expect(applyCharacter(w, SR, 'no such thing')).toBe(w);
+    expect(applyCharacter(w, SR, 'clean')).toEqual(w);
+    expect(applyCharacter(w, SR, 'no such thing')).toEqual(w);
   });
 
-  it('every one gives finite sound of the same length, the same each time', () => {
-    for (const { value } of CHARACTERS) {
-      const a = applyCharacter(wet(), SR, value);
-      const b = applyCharacter(wet(), SR, value);
-      expect(a[0].length).toBe(SR / 2);
-      expect(a[0].every(Number.isFinite)).toBe(true);
-      expect(Math.max(...a[0].map(Math.abs))).toBeGreaterThan(0.05);
-      expect(a[0]).toEqual(b[0]);
+  it("has all of Slop Factory Core's, and sounds the same", () => {
+    expect(CHARACTER_IDS).toEqual(FX_PRESETS.map((p) => p.key));
+    const l = sine(300, 1).map((v, i) => v * Math.sin(i / 3000));
+    const r = sine(470, 1);
+    for (const p of FX_PRESETS) {
+      const mine = applyCharacter([l, r], SR, p.key);
+      const core = processBuffers([l, r], SR, p.apply(cleanFx()), 1974);
+      const worst = mine.map((c, i) => c.reduce((m, v, n) => Math.max(m, Math.abs(v - core[i]![n]!)), 0));
+      expect(Math.max(...worst), p.key).toBeLessThan(1e-5);
+      expect(applyCharacter([l, r], SR, p.key)).toEqual(mine);
     }
   });
 
   it('factory presets use characters that exist', () => {
-    const known = CHARACTERS.map((c) => c.value);
-    for (const p of FACTORY_PRESETS) expect(known).toContain(p.params.character);
+    for (const p of FACTORY_PRESETS) expect(CHARACTER_IDS).toContain(p.params.character);
   });
 });

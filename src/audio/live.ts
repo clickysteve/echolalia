@@ -1,5 +1,6 @@
 /** Live playback: an AudioContext at the recording's own sample rate, and the playback worklet. */
 import type { Loop, Program } from '../engine';
+import { engineBytes } from '../engine/bytes';
 import type { Audio } from '../engine/voice';
 import workletUrl from './playback.worklet.ts?worker&url';
 import type { FromPlayer, ToPlayer } from './protocol';
@@ -44,7 +45,7 @@ export class LivePlayer {
         if (!ctx.audioWorklet) throw new Error('This browser needs a secure page (https or localhost) to play audio.');
         await ctx.audioWorklet.addModule(workletUrl);
         if (this.ctx !== ctx) return;
-        const node = new AudioWorkletNode(ctx, 'echolalia-playback', { numberOfInputs: 0, outputChannelCount: [2] });
+        const node = new AudioWorkletNode(ctx, 'echolalia-playback', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { engine: engineBytes() } });
         node.port.onmessage = (e: MessageEvent<FromPlayer>) => {
           if (this.node !== node) return;
           const { playing } = this;

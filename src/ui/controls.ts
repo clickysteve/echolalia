@@ -1,7 +1,6 @@
 /** The four windows of controls under the picture: PITCH, TIME, SHAPE and OUT LOUD. */
 import type { App } from '../app/app';
-import { CHARACTERS } from '../audio/character';
-import { clamp, DIVISIONS, isMinor, KEYS, MAX_REPEATS, noteName, NUMERIC, SCALES, scaleNotes, scaleOf, snapToNotes, toCustom, type EchoParams, type NumericId, type NumericParam } from '../engine';
+import { CHARACTER_IDS, clamp, DIVISIONS, isMinor, KEYS, MAX_REPEATS, noteName, NUMERIC, SCALES, scaleNotes, scaleOf, snapToNotes, toCustom, type EchoParams, type NumericId, type NumericParam } from '../engine';
 import { label, setTip } from './dom';
 import { GemSelect } from './gemSelect';
 import { Mouth } from './mouth';
@@ -77,6 +76,8 @@ class Panel {
 }
 
 const SCALE_NAMES: Record<keyof typeof SCALES, string> = { chromatic: 'EXACT SEMITONES', major: 'MAJOR SCALE', minor: 'MINOR SCALE', majorPentatonic: 'MAJOR PENTATONIC', minorPentatonic: 'MINOR PENTATONIC' };
+
+const CHARACTER_NAMES: Record<(typeof CHARACTER_IDS)[number], string> = { clean: 'CLEAN', '12bit': '12-BIT', bitcrush: 'BITCRUSH', rate: 'RATE REDUCE', drive: 'DRIVE', cassette: 'CASSETTE', vinyl: 'VINYL', radio: 'AM RADIO' };
 
 const keyName = (key: EchoParams['key']): string => (key === 'sung' ? 'NOT SET' : `${key.replace('m', '')} ${isMinor(key) ? 'MINOR' : 'MAJOR'}`);
 /** With a key set, the key says major or minor: only the choice of how many notes is left. */
@@ -255,7 +256,7 @@ export class OutPanel extends Panel {
       { value: 'cut', label: 'STOPS' },
       { value: 'insert', label: 'WAITS' },
     ]);
-    this.select('character', [112, 60, 110, 14], 'Character', 'A finish for the repetitions only: leave it clean, or age it, crush it, or put it down a telephone.', CHARACTERS.map(({ value, label: l }) => ({ value, label: l.toUpperCase() })));
+    this.select('character', [112, 60, 110, 14], 'Character', 'A finish for the repetitions only: leave it clean, or age it, crush it, or put it down a telephone.', CHARACTER_IDS.map((value) => ({ value, label: CHARACTER_NAMES[value] })));
     this.label(5, 80, 'LEVEL');
     const level = new RangeBar(this.win.body, [36, 77, 186, 14], { label: 'Monitor level', tip: 'How loud you hear it. Does not change the export.', get: () => app.live.gain, set: (v) => (app.live.gain = v), format: (v) => `${Math.round(v * 100)}%` });
     this.updates.push(() => level.update());

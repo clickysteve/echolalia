@@ -1,0 +1,22 @@
+/** The engine is C++ and the interface is TypeScript: here is what keeps the two in step. */
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_PARAMS, NUMERIC, type NumericId } from '../src/engine';
+import { CHOICES, PARAM_IDS, paramTable } from '../src/engine/wasm';
+
+describe('the table of settings', () => {
+  const table = paramTable();
+  it('has the same settings in the same order', () => {
+    expect(table.map((p) => p.id)).toEqual([...PARAM_IDS]);
+    expect([...PARAM_IDS, 'custom'].sort()).toEqual(Object.keys(DEFAULT_PARAMS).sort());
+  });
+  it.each(table)('$id: same range, default and choices', ({ id, kind, min, max, def, unit, choices }) => {
+    const own = DEFAULT_PARAMS[id as keyof typeof DEFAULT_PARAMS];
+    if (kind === 'choice') {
+      const names = choices.split('|');
+      expect(CHOICES[id as keyof typeof CHOICES]).toEqual(names);
+      expect([min, max]).toEqual([0, names.length - 1]);
+      expect(own).toBe(names[def]);
+    } else if (kind === 'toggle') expect(own).toBe(def === 1);
+    else expect({ int: false, ...NUMERIC[id as NumericId] }).toEqual({ min, max, def, unit, int: kind === 'integer' });
+  });
+});

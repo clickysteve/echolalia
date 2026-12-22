@@ -1,17 +1,20 @@
 /** The AudioWorklet shell around the engine's ProgramPlayer. */
 import { ProgramPlayer } from '../engine/player';
+import { bootSync } from '../engine/wasm';
 import type { FromPlayer, ToPlayer } from './protocol';
 
 const REPORT = 6;
 
 class Playback extends AudioWorkletProcessor {
-  private player = new ProgramPlayer();
+  private player: ProgramPlayer;
   private blocks = 0;
   private peak = 0;
   private was = false;
 
-  constructor() {
+  constructor(options: { processorOptions: { engine: Uint8Array<ArrayBuffer> } }) {
     super();
+    bootSync(options.processorOptions.engine);
+    this.player = new ProgramPlayer();
     this.port.onmessage = (e: MessageEvent<ToPlayer>) => {
       const m = e.data;
       if (m.type === 'source') this.player.setSource(m.channels);
