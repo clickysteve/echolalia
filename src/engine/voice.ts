@@ -7,7 +7,7 @@ import { fixedGrid, pitchMarks, psola } from './dsp/psola';
 import { trackPeriods, type PeriodTrack } from './dsp/period';
 import { resample } from './dsp/sinc';
 import { Envelopes, vocoder } from './dsp/vocoder';
-import { hzToMidi, semitonesToRatio } from './pitch';
+import { semitonesToRatio } from './pitch';
 import type { Fragment, Repetition } from './schedule';
 
 export interface Audio {
@@ -83,15 +83,13 @@ export class FragmentVoices {
     return this.cycles(false).track.voiced;
   }
 
-  private note: number | null | undefined;
-  /** The note it is on (MIDI, with cents as a fraction), or null when there is no clear one. */
-  get sung(): number | null {
-    if (this.note !== undefined) return this.note;
+  /** The note it is on, as a MIDI number with its fraction, or null if it has no one clear pitch. */
+  get note(): number | null {
     const { track } = this.cycles(false);
-    // the middle value of the fragment itself: a scoop, a vibrato or the padding does not move it
-    const own = track.periods.slice(Math.ceil(this.pad / track.hop), Math.floor((this.pad + this.length) / track.hop) + 1).sort();
-    const period = own[own.length >> 1];
-    return (this.note = track.voiced >= VOICED && period ? hzToMidi(this.sampleRate / period) : null);
+    if (track.voiced < 0.5) return null;
+    const inside = [...track.periods].filter((_, i) => i * track.hop >= this.pad && i * track.hop < this.pad + this.length).sort((a, b) => a - b);
+    const period = inside[inside.length >> 1];
+    return period ? 69 + 12 * Math.log2(this.sampleRate / period / 440) : null;
   }
 
   method(p: Pick<EchoParams, 'mode' | 'method'>): Resolved {

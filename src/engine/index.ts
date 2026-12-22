@@ -6,4 +6,6 @@ export * from './voice';
 export * from './program';
 export * from './player';
 export * from './endings';
+export * from './hits';
+export * from './listen';
 export * from './presets';

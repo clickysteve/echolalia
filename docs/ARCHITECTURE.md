@@ -19,10 +19,11 @@ EchoParams ─► planCascade ─► Plan ─► FragmentVoices ─► renderCas
 ```
 
 - **`EchoParams`** (`engine/params.ts`): every setting, flat and serialisable, with a table of ranges.
-  `repairParams` makes a valid set out of anything, so old or damaged presets still load. Saved
-  settings carry a version (`app/session.ts`); `migrateMelody` keeps the melodies of the first one.
+  `repairParams` makes a valid set out of anything, so old or damaged presets still load.
 - **`Plan`** (`engine/schedule.ts`): when, how long, what pitch, how loud, where. Only arithmetic. The
   ECHO window draws it.
+- **`Tuning`** (`engine/pitch.ts`): the fragment's note and the song's key, found by the worker and given to
+  the plan. Without it, scales start on the fragment.
 - **`FragmentVoices`** (`engine/voice.ts`): one fragment at any pitch, cached. Changing the decay does
   no DSP; changing one note re-pitches one note.
 - **`Program`** (`engine/program.ts`): the finished cascade, and which parts of the original play when.
@@ -47,7 +48,7 @@ The original is only ever read.
 | `IndexedDbSampleStore`, `sampleFromBytes` | Keeping the last recording |
 | `encodeWav16`, `fileName`, `slug` | Export |
 | `FX_PRESETS`, `processBuffers` | CHARACTER |
-| palette module | Colours, shared with the other apps |
+| palette module | Colours, shared with the other apps. `ui/palettes.ts` adds a role for each window and for low and high notes, and the palettes that use them |
 
 Not in Core, so made here. These could move there one day:
 
@@ -74,4 +75,4 @@ None of these exist yet. This is why they are not blocked.
   allocates memory as it renders, so a port keeps the same split: render in the background, read
   blocks on the audio thread.
 
-Also left for later: several cascades on one recording, preset files, tempo detection.
+Also left for later: several cascades on one recording, preset files.

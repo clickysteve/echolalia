@@ -8,6 +8,12 @@ import { Button, MWindow } from './widgets';
 
 const isFactory = (p: PresetRef | null): boolean => FACTORY_PRESETS.some((f) => f.id === p?.id);
 
+/** what the list says at the right of a preset */
+function tag(id: string): string {
+  const factory = FACTORY_PRESETS.find((f) => f.id === id);
+  return factory ? (factory.drums ? 'DRUMS' : '') : 'YOURS';
+}
+
 export class PresetsPanel {
   private mine: UserPreset[] = userPresets();
   private readonly list: HTMLDivElement;
@@ -21,7 +27,7 @@ export class PresetsPanel {
     private onError: (message: string) => void,
   ) {
     const [x, y, w, h] = rect;
-    this.win = new MWindow(screen, { title: 'PRESETS', x, y, w, h });
+    this.win = new MWindow(screen, { title: 'PRESETS', role: 'presets', x, y, w, h });
     this.list = el('div', 'presetlist', this.win.body, [5, 5, w - 12, h - 47]);
     this.list.tabIndex = 0;
     this.list.setAttribute('role', 'listbox');
@@ -61,7 +67,7 @@ export class PresetsPanel {
       row.setAttribute('role', 'option');
       const factory = FACTORY_PRESETS.find((f) => f.id === p.id);
       if (factory) setTip(row, factory.about);
-      el('span', 'who', row, undefined, factory ? '' : 'YOURS');
+      el('span', 'who', row, undefined, tag(p.id));
       row.addEventListener('click', () => this.app.usePreset(p));
     }
     this.update();
@@ -82,8 +88,7 @@ export class PresetsPanel {
       if (on && !r.classList.contains('sel')) r.scrollIntoView({ block: 'nearest' });
       r.classList.toggle('sel', on);
       r.setAttribute('aria-selected', String(on));
-      const mine = this.mine.some((m) => m.id === r.dataset.id);
-      r.lastElementChild!.textContent = on && edited ? 'CHANGED' : mine ? 'YOURS' : '';
+      r.lastElementChild!.textContent = on && edited ? 'CHANGED' : tag(r.dataset.id!);
     }
     this.remove.disabled = !preset || isFactory(preset);
   }

@@ -14,7 +14,8 @@ export class Renderer {
   private epoch = 0;
   busy = false;
   private next: { selection: Fragment; params: EchoParams } | null = null;
-  private exports = new Map<number, { resolve: (r: { bytes: Uint8Array; seconds: number }) => void; reject: (e: Error) => void }>();
+  /** questions with one answer: exports and the tempo */
+  private jobs = new Map<number, { resolve: (r: FromWorker) => void; reject: (e: Error) => void }>();
 
   constructor(
     private onRender: (r: RenderReply) => void,
@@ -47,19 +48,27 @@ export class Renderer {
   }
 
   export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth): Promise<{ bytes: Uint8Array; seconds: number }> {
+    return this.ask((id) => ({ type: 'export', id, selection, params, what, bits })) as Promise<FromWorker & { type: 'exported' }>;
+  }
+
+  async tempo(): Promise<number | null> {
+    return ((await this.ask((id) => ({ type: 'tempo', id }))) as FromWorker & { type: 'tempo' }).bpm;
+  }
+
+  private ask(message: (id: number) => ToWorker): Promise<FromWorker> {
     return new Promise((resolve, reject) => {
       const id = ++this.seq;
-      this.exports.set(id, { resolve, reject });
-      this.send({ type: 'export', id, selection, params, what, bits });
+      this.jobs.set(id, { resolve, reject });
+      this.send(message(id));
     });
   }
 
   private receive(m: FromWorker): void {
-    const job = this.exports.get(m.id);
+    const job = this.jobs.get(m.id);
     if (job) {
-      this.exports.delete(m.id);
-      if (m.type === 'exported') job.resolve(m);
-      else job.reject(new Error(m.type === 'failed' ? m.message : 'export failed'));
+      this.jobs.delete(m.id);
+      if (m.type === 'failed') job.reject(new Error(m.message));
+      else job.resolve(m);
       return;
     }
     this.busy = false;

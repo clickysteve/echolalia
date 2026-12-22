@@ -81,7 +81,9 @@ export function trackPeriods(x: Float32Array, sampleRate: number): PeriodTrack {
     let best = -1;
     if (least < CLEAR) {
       best = lagMin;
-      while (!(d[best]! <= least + 0.1 && d[best]! <= d[best + 1]!)) best++;
+      while (best <= lagMax && !(d[best]! <= least + 0.1 && d[best]! <= d[best + 1]!)) best++;
+      // still falling at the longest lag: the pitch is below what is looked for (a kick drum)
+      if (best > lagMax) best = -1;
     }
     if (best > sr / LOW && !hasFundamental(y, from, 2 * win, sr / best, sr)) best = -1;
     energy += e;
