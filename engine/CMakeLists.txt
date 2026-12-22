@@ -1,0 +1,28 @@
+# The engine as a static library, and the tests of the part that only the plugin uses.
+cmake_minimum_required(VERSION 3.22)
+project(EcholaliaEngine LANGUAGES CXX)
+
+file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+add_library(echolalia_engine STATIC ${ENGINE_SOURCES})
+target_include_directories(echolalia_engine PUBLIC src)
+target_compile_features(echolalia_engine PUBLIC cxx_std_17)
+set_target_properties(echolalia_engine PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
+if(MSVC)
+    target_compile_options(echolalia_engine PRIVATE /W3 /fp:precise)
+else()
+    # no fused multiply-adds: the plugin and the website then give the same samples everywhere
+    target_compile_options(echolalia_engine PRIVATE -Wall -Wextra -ffp-contract=off $<$<CONFIG:Debug>:-O1>)
+endif()
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(ECHOLALIA_SANITIZE "" CACHE STRING "address, thread...")
+    if(ECHOLALIA_SANITIZE)
+        target_compile_options(echolalia_engine PUBLIC -fsanitize=${ECHOLALIA_SANITIZE} -g)
+        target_link_options(echolalia_engine PUBLIC -fsanitize=${ECHOLALIA_SANITIZE})
+    endif()
+    find_package(Threads REQUIRED)
+    enable_testing()
+    add_executable(live_test test/live_test.cpp)
+    target_link_libraries(live_test PRIVATE echolalia_engine Threads::Threads)
+    add_test(NAME live COMMAND live_test)
+endif()

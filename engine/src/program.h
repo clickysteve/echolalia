@@ -51,13 +51,12 @@ class Cascade {
   /** frames of `program.wet` that are finished */
   std::atomic<int> ready{0};
   bool finished() const { return next == plan.reps.size(); }
-  /** Does the slow part of the next repetition. */
-  void prepare();
   /** Adds the next repetition, or leaves it out. */
   void step(bool skip = false);
   void render() {
     while (!finished()) step();
   }
+  size_t nextIndex() const { return next; }
   int nextStart() const { return plan.reps[next].start; }
 
  private:

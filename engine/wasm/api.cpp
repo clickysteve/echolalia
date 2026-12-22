@@ -192,6 +192,11 @@ API(finderFinish) int finderFinish(Finder* f) {
 API(finderFound) const int* finderFound(Finder* f) { return &f->found.data()->start; }
 API(finderFree) void finderFree(Finder* f) { delete f; }
 
+API(demoFrames) int demoFrames(double sampleRate) { return int(demoVoice(sampleRate).size()); }
+API(demoInto) void demoInto(double sampleRate, float* out) {
+  for (const float v : demoVoice(sampleRate)) *out++ = v;
+}
+
 // ---------------------------------------------------------------- the parts, for the tests
 API(testFft) void testFft(double* re, double* im, int n, int inverse) { fft(re, im, n, inverse != 0); }
 API(testResample) void testResample(const float* x, int n, double start, double rate, float* out, int length) {

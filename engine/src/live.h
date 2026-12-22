@@ -1,0 +1,210 @@
+/**
+ * ECHOLALIA on a running track (the plugin). It always remembers the last few seconds. "Catch"
+ * takes the end of the word that was just sung, and its cascade follows in time, mixed with the
+ * track as it goes on.
+ *
+ * Three sides, each on its own thread:
+ *   the audio thread      process(): never waits, never allocates
+ *   a background thread   work(): catches and renders, the most urgent repetition first
+ *   the interface         everything else
+ */
+#pragma once
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+
+#include "player.h"
+
+namespace echolalia {
+
+/** One writer, one reader, no waiting. */
+template <class T, unsigned N>
+class Queue {
+ public:
+  bool push(T v) {
+    const unsigned w = written.load(std::memory_order_relaxed);
+    if (w - taken.load(std::memory_order_acquire) == N) return false;
+    slots[w % N] = std::move(v);
+    written.store(w + 1, std::memory_order_release);
+    return true;
+  }
+  bool pop(T& v) {
+    const unsigned r = taken.load(std::memory_order_relaxed);
+    if (r == written.load(std::memory_order_acquire)) return false;
+    v = std::move(slots[r % N]);
+    slots[r % N] = T();
+    taken.store(r + 1, std::memory_order_release);
+    return true;
+  }
+  bool empty() const { return taken.load(std::memory_order_acquire) == written.load(std::memory_order_acquire); }
+
+ private:
+  T slots[N];
+  std::atomic<unsigned> written{0}, taken{0};
+};
+
+struct LiveSettings {
+  Params params;
+  /** say the same fragment every time, instead of catching a new one */
+  bool hold = false;
+  /** catch the held end of the last word; false: whatever came just before */
+  bool word = true;
+  /** ms: the longest fragment to catch */
+  double longest = 240;
+  /** the first repetition waits for the host's grid */
+  bool beat = false;
+};
+
+/** Where the host is at the start of a block. */
+struct Clock {
+  bool playing = false;
+  /** quarter notes */
+  double ppq = 0;
+  double bpm = 120;
+};
+
+/** What has been caught (or restored, or the demo). */
+struct Take {
+  std::shared_ptr<const Audio> audio;
+  Fragment selection;
+  std::string name;
+  /** changes with every new take */
+  int id = 0;
+};
+
+/** The cascade of the current take with the current settings: for the picture, for PLAY and for HOLD. */
+struct Picture {
+  std::shared_ptr<const Cascade> cascade;
+  std::shared_ptr<const Audio> audio;
+  /** empty when nobody is looking */
+  std::vector<float> shapes;
+  int take = 0;
+  /** the last `ask` it answers */
+  int serial = 0;
+};
+
+class Live {
+ public:
+  /** Before audio starts, and never while it runs. The take survives. */
+  void prepare(double sampleRate, int channels);
+  double sampleRate() const { return rate; }
+
+  /** In place. `catches`: frames in this block at which to catch. `wait`: a bounce, so render at once. */
+  void process(float* L, float* R, int n, const LiveSettings& s, const Clock& clock, const int* catches, int count, bool wait);
+  /** Silence everything that is sounding. Audio thread. */
+  void quiet();
+
+  /** One piece of work. True when there may be more. `settings` is asked for the newest. */
+  bool work(const std::function<LiveSettings()>& settings, bool watched);
+  bool wanted() const { return !asks.empty(); }
+
+  // ---- the interface
+  Take take() const;
+  /** `id` guards against choosing in a take that has just been replaced; 0 for any. */
+  void select(Fragment f, int id = 0);
+  void setTake(std::shared_ptr<const Audio> audio, Fragment selection, std::string name);
+  /** Ask for a Picture; its `serial` says when it is the one. */
+  void ask(int serial) { serialWanted.store(serial); }
+  std::shared_ptr<const Picture> picture() const;
+
+  void play(std::shared_ptr<const Program> program, std::shared_ptr<const Audio> audio, int from, Loop loop);
+  void update(std::shared_ptr<const Program> program, Loop loop);
+  void setLoop(Loop loop);
+  void stop();
+  std::atomic<float> monitor{0.8f};
+
+  // ---- what to show
+  std::atomic<bool> playing{false};
+  std::atomic<int> position{0};
+  /** output frame of the plan of the take that is sounding on the track, or -1, and which take */
+  std::atomic<int> sounding{-1};
+  std::atomic<int> soundingTake{0};
+  std::atomic<float> level{0};
+
+ private:
+  struct Trigger {
+    int64_t at = 0;
+    LiveSettings s;
+    Clock clock;
+  };
+  struct Sounding {
+    std::shared_ptr<const Cascade> cascade;
+    /** when its first repetition starts */
+    int64_t at = 0;
+    int take = 0;
+    int64_t stopAt = INT64_MAX;
+    float gate = 0, lastL = 0, lastR = 0;
+  };
+  struct Job {
+    std::shared_ptr<Cascade> cascade;
+    int64_t at;
+    int take;
+    bool whole = true;
+  };
+  struct Command {
+    enum Type { none, play, update, loop, stop } type = none;
+    std::shared_ptr<const Program> program;
+    std::shared_ptr<const Audio> audio;
+    int from = 0;
+    Loop range;
+  };
+  struct Held {
+    std::shared_ptr<const Cascade> cascade;
+    int take = 0;
+  };
+
+  int64_t onset(const Trigger& t, int64_t natural, bool lead) const;
+  void trigger(const Trigger& t);
+  void start(Sounding s);
+  void mix(float* L, float* R, int n, const LiveSettings& s);
+  void begin(const Trigger& t);
+  bool capture(const Trigger& t);
+  void needVoices();
+  void finish(const Job& j, bool watched);
+  void publish(Picture p);
+  template <class T>
+  std::shared_ptr<T> keep(std::shared_ptr<T> p);
+
+  static constexpr int kChunk = 256;
+  static constexpr int kSlots = 16;
+
+  double rate = 44100;
+  int channels = 2;
+
+  // the last few seconds
+  Buffer ring[2];
+  int64_t mask = 0;
+  std::atomic<int64_t> now{0};
+
+  Queue<Trigger, 32> asks;
+  Queue<Sounding, 32> starts;
+  Queue<Command, 32> commands;
+
+  // audio thread
+  Sounding slots[kSlots];
+  ProgramPlayer player;
+  std::shared_ptr<const Audio> playerAudio;
+  float dry = 1, wet = 1, duck = 1, limit = 0, monitorNow = 0;
+
+  // the audio thread only tries this one
+  mutable std::atomic_flag heldLock = ATOMIC_FLAG_INIT;
+  Held held;
+
+  // background
+  std::mutex working;
+  std::shared_ptr<FragmentVoices> voices;
+  int voicesTake = 0;
+  std::vector<Job> jobs;
+  std::mutex keepLock;
+  /** everything the audio thread may hold stays here until it has let go */
+  std::vector<std::shared_ptr<const void>> kept;
+
+  mutable std::mutex state;
+  Take current;
+  std::shared_ptr<const Picture> latest;
+  std::atomic<int> serialWanted{0};
+};
+
+}  // namespace echolalia

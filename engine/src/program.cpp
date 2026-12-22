@@ -79,12 +79,6 @@ Cascade::Cascade(std::shared_ptr<FragmentVoices> v, int sourceFrames, const Para
   for (Buffer& w : program.wet) w.resize(size_t(plan.wetEnd - plan.wetStart));
 }
 
-void Cascade::prepare() {
-  if (finished()) return;
-  const Repetition& r = plan.reps[next];
-  voices->pitched(r.semitones, r.reversed, params);
-}
-
 void Cascade::step(bool skip) {
   if (finished()) return;
   const Repetition& r = plan.reps[next++];
