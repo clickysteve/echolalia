@@ -7,7 +7,7 @@ import { keepSource, loadSession, saveSession, storedSource } from './app/sessio
 import type { ExportWhat } from './audio/protocol';
 import { Recorder } from './audio/recorder';
 import { encodeWav24, type BitDepth } from './audio/wav';
-import { DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
+import { DEFAULT_PARAMS, expandSteps, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
 import { demoDrums, demoVoice } from './engine/demo';
 import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './ui/controls';
 import { alertDialog, closeDialog, dialogOpen, openDialog } from './ui/dialogs';
@@ -309,6 +309,7 @@ const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
 const modes = ([
   ['pitch', 'DRAW PITCH', 'Dragging in ECHO changes the notes. Key: V'],
   ['level', 'DRAW VOLUME', 'Dragging in ECHO changes how loud each repetition is. All the way down is a rest. Key: V'],
+  ['step', 'DRAW RHYTHM', 'Clicking in ECHO turns a note into a hold (the note before it goes on), then a rest, then a note again. Drag to do several. Key: V'],
 ] as const).map(([mode, text, tip], i) => ({ mode, button: new Button(echoWin.el, [66 + i * 61, 2, 62, 12], text, { tip, cls: 'drawmode', onPress: () => draw(mode) }) }));
 function draw(mode: DrawMode): void {
   echo.mode = mode;
@@ -395,6 +396,7 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       SEP,
       { label: 'Next place', key: ']', action: () => step(1) },
       { label: 'Previous place', key: '[', action: () => step(-1) },
+      { label: 'Clear holds and rests', disabled: app.params.steps.every((s) => s === 'note'), action: () => app.set({ steps: expandSteps([]) }) },
       { label: 'Select everything', action: () => app.select({ start: 0, end: app.frames }) },
     ],
   },
@@ -490,7 +492,7 @@ function help(): void {
     1. LOAD, RECORD or drop in a recording. ECHOLALIA listens for held syllables and picks one.<br>
     2. Not the right one? Step through them with ◀ ▶, or drag across the waveform. HEAR IT plays just that piece.<br>
     3. Press Space. It loops while you work, and every change is heard at once.<br>
-    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody. DRAW VOLUME does the same for loudness.<br>
+    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody. DRAW VOLUME does the same for loudness; DRAW RHYTHM holds notes and makes rests.<br>
     5. Drums? Change WORDS to SNARES (or KICKS, HATS), press FIND for the tempo, and try the presets marked DRUMS.<br>
     6. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
     TAPE changes speed with pitch. STRETCH does not. For one voice or one instrument leave the method on AUTO.`,
@@ -505,7 +507,7 @@ function keys(): void {
     ['Space', 'Play, stop'],
     ['A', 'Hear the fragment'],
     ['[ and ]', 'Previous, next syllable or hit'],
-    ['V', 'Draw pitch or volume in ECHO'],
+    ['V', 'Draw pitch, volume or rhythm in ECHO'],
     ['C', 'Next colours'],
     ['L', 'Loop on, off'],
     ['T', 'Tap the tempo'],
@@ -544,7 +546,7 @@ const KEYS: Record<string, () => void> = {
   e: () => void exportDialog(),
   l: () => app.setLooping(!app.looping),
   t: () => time.tap(),
-  v: () => draw(echo.mode === 'pitch' ? 'level' : 'pitch'),
+  v: () => draw(({ pitch: 'level', level: 'step', step: 'pitch' } as const)[echo.mode]),
   c: nextPalette,
   z: () => wave.focusSelection(),
   Z: () => wave.fit(),

@@ -64,11 +64,13 @@ export interface PsolaOptions {
   formantRatio: number;
   track: PeriodTrack;
   marks: readonly number[];
+  /** which frame of the fragment to sing at a frame of the output (default: the same one) */
+  at?: (frame: number) => number;
 }
 
-/** `length` frames from `start` of every channel, shifted by `ratio`, same duration. */
+/** `length` frames from `start` of every channel, shifted by `ratio`. The duration is `length`, whatever `at` reads. */
 export function psola(channels: readonly Float32Array[], start: number, length: number, o: PsolaOptions): Float32Array[] {
-  const { ratio, formantRatio: fr, track, marks } = o;
+  const { ratio, formantRatio: fr, track, marks, at } = o;
   const out = channels.map(() => new Float32Array(length));
   const read = sincReader(fr, 8);
   let near = 0;
@@ -79,10 +81,13 @@ export function psola(channels: readonly Float32Array[], start: number, length: 
   while (t > start - 2 * periodAt(track, start)) t -= periodAt(track, t) / ratio;
   const end = start + length;
   for (;;) {
-    const T = periodAt(track, t);
+    // where in the source: the same place, unless the note is held
+    const s = at ? start + at(t - start) : t;
+    const T = periodAt(track, s);
     const half = T / fr;
     if (t - half >= end) break;
-    while (near < marks.length - 1 && Math.abs(marks[near + 1]! - t) <= Math.abs(marks[near]! - t)) near++;
+    while (near < marks.length - 1 && Math.abs(marks[near + 1]! - s) <= Math.abs(marks[near]! - s)) near++;
+    while (near > 0 && Math.abs(marks[near - 1]! - s) < Math.abs(marks[near]! - s)) near--;
     const mark = marks[near]!;
     const a = Math.max(start, Math.ceil(t - half));
     const b = Math.min(end - 1, Math.floor(t + half));

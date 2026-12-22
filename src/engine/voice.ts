@@ -40,6 +40,24 @@ const rms = (ch: readonly Float32Array[], from: number, length: number): number 
   return Math.sqrt(s / Math.max(1, length * ch.length));
 };
 
+/**
+ * Holding a note `extra` frames longer. It is sung up to `turn`, back and forth over the stretch
+ * before it, and then to its end: nothing slows down, so a vibrato keeps its speed, and nothing
+ * jumps. Gives the frame of the fragment to sing at each frame of the output.
+ */
+export function holdMap(length: number, extra: number, turn: number): (frame: number) => number {
+  const rounds = Math.max(1, Math.round(extra / (0.8 * length)));
+  // each way; never back past the first tenth, where the attack is
+  const width = Math.min(extra / (2 * rounds), Math.max(1, turn - 0.1 * length));
+  const speed = (2 * rounds * width) / extra;
+  return (t) => {
+    if (t <= turn) return t;
+    if (t >= turn + extra) return t - extra;
+    const k = ((t - turn) * speed) % (2 * width);
+    return turn - (k <= width ? k : 2 * width - k);
+  };
+}
+
 /** A fragment of a source, ready to be re-pitched any number of times. */
 export class FragmentVoices {
   readonly length: number;
@@ -50,6 +68,7 @@ export class FragmentVoices {
   private tracks = new Map<boolean, { track: PeriodTrack; marks: number[] }>();
   private envelopes = new Map<boolean, Envelopes>();
   private cache = new Map<string, Float32Array[]>();
+  private turns = new Map<boolean, number>();
 
   constructor(source: Audio, readonly fragment: Fragment) {
     this.length = fragment.end - fragment.start;
@@ -92,16 +111,41 @@ export class FragmentVoices {
     return period ? 69 + 12 * Math.log2(this.sampleRate / period / 440) : null;
   }
 
+  /** The loudness of the fragment read through a hold: more of its middle than of its ends. */
+  private levelThrough(at: (frame: number) => number, length: number, reversed: boolean): number {
+    const src = reversed ? this.backward : this.forward;
+    let s = 0;
+    for (let t = 0; t < length; t++) for (const c of src) s += (c[this.pad + Math.round(at(t))] ?? 0) ** 2;
+    return Math.sqrt(s / (length * src.length));
+  }
+
   method(p: Pick<EchoParams, 'mode' | 'method'>): Resolved {
     if (p.mode === 'tape') return 'tape';
     if (p.method !== 'auto') return p.method;
     return this.voiced >= VOICED ? 'voice' : 'chord';
   }
 
-  /** The whole fragment at a pitch, without envelope: cached, so do not modify it. */
-  pitched(semitones: number, reversed: boolean, p: Pick<EchoParams, 'mode' | 'method' | 'formant'>): Float32Array[] {
+  /** Where a held note turns back: the last place that is still about as loud as the loudest. */
+  private turn(reversed: boolean): number {
+    let at = this.turns.get(reversed);
+    if (at === undefined) {
+      const src = reversed ? this.backward : this.forward;
+      const n = Math.max(1, Math.round(this.length / 24));
+      const loud = Array.from({ length: 24 }, (_, i) => rms(src, this.pad + i * n, n));
+      const most = Math.max(...loud);
+      let last = 23;
+      while (last > 0 && loud[last]! < 0.7 * most) last--;
+      at = this.length * Math.min(0.85, Math.max(0.4, (last + 0.5) / 24));
+      this.turns.set(reversed, at);
+    }
+    return at;
+  }
+
+  /** The whole fragment at a pitch, held `hold` frames longer (not on tape), without envelope: cached, so do not modify it. */
+  pitched(semitones: number, reversed: boolean, p: Pick<EchoParams, 'mode' | 'method' | 'formant'>, hold = 0): Float32Array[] {
     const how = this.method(p);
-    const key = `${how}|${semitones}|${reversed}|${how === 'tape' ? '' : p.formant}`;
+    if (how === 'tape') hold = 0;
+    const key = `${how}|${semitones}|${reversed}|${how === 'tape' ? '' : p.formant}|${hold}`;
     const hit = this.cache.get(key);
     if (hit) {
       this.cache.delete(key);
@@ -114,22 +158,24 @@ export class FragmentVoices {
     if (how === 'tape') {
       const len = Math.max(1, Math.round(this.length / ratio));
       out = src.map((c) => resample(c, this.pad, ratio, len));
-    } else if (semitones === 0 && how !== 'grain') {
+    } else if (semitones === 0 && how !== 'grain' && !hold) {
       out = src.map((c) => c.slice(this.pad, this.pad + this.length));
     } else {
+      const length = this.length + hold;
+      const at = hold ? holdMap(this.length, hold, this.turn(reversed)) : undefined;
       const formantRatio = Math.pow(ratio, 1 - p.formant / 100);
       if (how === 'chord') {
         let env = this.envelopes.get(reversed);
         if (!env) this.envelopes.set(reversed, (env = new Envelopes(src, this.sampleRate)));
-        out = vocoder(src, this.pad, this.length, this.sampleRate, ratio, formantRatio, env);
+        out = vocoder(src, this.pad, length, this.sampleRate, ratio, formantRatio, env, at);
       }
       else {
         const cycles = how === 'grain' ? fixedGrid(src[0]!.length, GRAIN_SECONDS * this.sampleRate) : this.cycles(reversed);
-        out = psola(src, this.pad, this.length, { ratio, formantRatio, ...cycles });
+        out = psola(src, this.pad, length, { ratio, formantRatio, ...cycles, ...(at && { at }) });
       }
       // overlapping more or fewer cycles changes the level: match the fragment's own loudness
-      const now = rms(out, 0, this.length);
-      const g = now > 1e-6 ? Math.min(4, this.level / now) : 1;
+      const now = rms(out, 0, length);
+      const g = now > 1e-6 ? Math.min(4, (at ? this.levelThrough(at, length, reversed) : this.level) / now) : 1;
       for (const c of out) for (let i = 0; i < c.length; i++) c[i]! *= g;
     }
     this.cache.set(key, out);

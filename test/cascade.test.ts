@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyPreset, clampFragment, DEFAULT_PARAMS, DIVISIONS, expandSequence, FACTORY_PRESETS, findEndings, fragmentProgram, MAX_REPEATS, mixGains, NUMERIC, offsetAt, onsets, outputToSource,
+  applyPreset, clampFragment, countInNotes, DEFAULT_PARAMS, DIVISIONS, expandSequence, FACTORY_PRESETS, findEndings, fragmentProgram, MAX_REPEATS, mixGains, NUMERIC, offsetAt, onsets, outputToSource,
   patternOffsets, planCascade, ProgramPlayer, readProgram, renderCascade, renderProgram, repairParams, semitonesToRatio, snapToScale, sourceToOutput, stepSeconds, SWAP_FADE, toCustom, type EchoParams,
 } from '../src/engine';
 import { demoVoice } from '../src/engine/demo';
@@ -19,15 +19,37 @@ describe('pitch', () => {
   it('patterns start already moved: the original is step 0', () => {
     expect(patternOffsets(P({ pattern: 'down', interval: 2 }), 4)).toEqual([-2, -4, -6, -8]);
     expect(patternOffsets(P({ pattern: 'up', interval: 3 }), 3)).toEqual([3, 6, 9]);
-    expect(patternOffsets(P({ pattern: 'alternate', interval: 5 }), 4)).toEqual([5, -5, 5, -5]);
+    expect(patternOffsets(P({ pattern: 'alternate', interval: 5 }), 6)).toEqual([5, -5, 10, -10, 15, -15]);
     expect(patternOffsets(P({ pattern: 'custom', custom: expandSequence([1.5, -7]) }), 3)).toEqual([1.5, -7, 1.5]);
   });
-  it('stays within the limit', () => {
-    expect(offsetAt(P({ pattern: 'down', interval: 12 }), 30)).toBe(-24);
-    expect(offsetAt(P({ pattern: 'up', interval: 12, scale: 'major' }), 30)).toBe(24);
+  it('stays within the limit, turning round there', () => {
+    expect(patternOffsets(P({ interval: 12 }), 6)).toEqual([-12, -24, -12, 0, -12, -24]);
+    for (const scale of ['chromatic', 'major', 'minorPentatonic', 'majorChord'] as const)
+      for (const pattern of ['down', 'up', 'alternate'] as const)
+        for (let interval = 1; interval <= 12; interval++) {
+          const st = patternOffsets(P({ pattern, interval, scale }), MAX_REPEATS);
+          expect(st.every((v, i) => Math.abs(v) <= 24 && (i === 0 || v !== st[i - 1])), `${scale} ${pattern} ${interval}`).toBe(true);
+        }
+  });
+  it('steps through the notes of a scale without missing or repeating any', () => {
+    expect(patternOffsets(P({ interval: 1, scale: 'major' }), 7)).toEqual([-1, -3, -5, -7, -8, -10, -12]);
+    expect(patternOffsets(P({ interval: 2, scale: 'major', pattern: 'up' }), 4)).toEqual([4, 7, 11, 14]);
+    expect(patternOffsets(P({ interval: 0, scale: 'major' }), 2)).toEqual([0, 0]);
+    // C# in A major
+    expect(patternOffsets(P({ scale: 'major', key: 'A' }), 7, { note: 61, song: null })).toEqual([-2, -4, -5, -7, -9, -11, -12]);
+  });
+  it('counts in semitones for older settings, until the melody is changed', () => {
+    const old = P({ stepIn: 'semitones', interval: 2, scale: 'major' });
+    expect(patternOffsets({ ...old, scale: 'chromatic', pattern: 'alternate', interval: 5 }, 4)).toEqual([5, -5, 5, -5]);
+    expect(offsetAt({ ...old, scale: 'chromatic', interval: 12 }, 30)).toBe(-24);
+    expect(countInNotes(old, { decay: 3 })).toEqual({ decay: 3 });
+    expect(countInNotes(old, { pattern: 'custom' })).toEqual({ pattern: 'custom' });
+    expect(countInNotes(old, { pattern: 'up' })).toEqual({ pattern: 'up', stepIn: 'notes', interval: 1 });
+    expect(countInNotes(old, { interval: 3 })).toEqual({ interval: 3, stepIn: 'notes' });
+    expect(countInNotes(P(), { scale: 'minor' })).toEqual({ scale: 'minor' });
   });
   it('snaps to scales; ties move away from the root', () => {
-    expect(patternOffsets(P({ interval: 2, scale: 'major' }), 6)).toEqual([-3, -5, -7, -8, -10, -12]);
+    expect(patternOffsets(P({ stepIn: 'semitones', interval: 2, scale: 'major' }), 6)).toEqual([-3, -5, -7, -8, -10, -12]);
     expect(snapToScale(1, 'major')).toBe(2);
     expect(snapToScale(14, 'major')).toBe(14);
     expect(snapToScale(-13, 'minorPentatonic')).toBe(-14);

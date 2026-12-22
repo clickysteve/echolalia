@@ -56,12 +56,18 @@ export const RHYTHMS = {
 } as const;
 export type Rhythm = keyof typeof RHYTHMS;
 
+/** What a repetition does: sounds, lets the note before it go on instead, or keeps quiet. */
+export const STEPS = ['note', 'hold', 'rest'] as const;
+export type Step = (typeof STEPS)[number];
+
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
 const ENUMS = {
   /** what the first gap is measured from: the fragment's start (keeps the rhythm) or its end */
   anchor: ['start', 'end'],
   pattern: ['down', 'up', 'alternate', 'custom'],
+  /** what `interval` counts: notes of the scale, or (as the first versions did) semitones, rounded to it */
+  stepIn: ['notes', 'semitones'],
   mode: ['tape', 'stretch'],
   /** STRETCH algorithm; auto = voice when the fragment has a clear single pitch, else chord */
   method: ['auto', 'voice', 'chord', 'grain'],
@@ -90,14 +96,17 @@ export interface EchoParams {
   /** each gap is this % shorter (+) or longer (-) than the last */
   rush: number;
   rhythm: Rhythm;
+  /** MAX_REPEATS steps: which repetitions sound, are held over, or rest */
+  steps: Step[];
   /** how late every second step comes: 0 = even, 67 = triplets, 100 = dotted */
   swing: number;
   /** 0..100: small, repeatable unevenness of time, level and pitch */
   human: number;
   anchor: Enum<'anchor'>;
   pattern: Enum<'pattern'>;
-  /** semitones between steps */
+  /** from one repetition to the next, in `stepIn`; a chromatic scale's notes are semitones */
   interval: number;
+  stepIn: Enum<'stepIn'>;
   scale: Scale;
   key: Enum<'key'>;
   harmony: Enum<'harmony'>;
@@ -141,7 +150,7 @@ export const NUMERIC = {
   rush: { min: -40, max: 40, def: 0, unit: '%' },
   swing: { min: 0, max: 100, def: 0, unit: '%' },
   human: { min: 0, max: 100, def: 0, unit: '%' },
-  interval: { min: 0, max: 12, def: 2, unit: 'st' },
+  interval: { min: 0, max: 12, def: 1, unit: '' },
   formant: { min: 0, max: 100, def: 60, unit: '%' },
   decay: { min: 0, max: 60, def: 14, unit: '%' },
   spread: { min: 0, max: 100, def: 40, unit: '%' },
@@ -159,11 +168,13 @@ export const DEFAULT_PARAMS: EchoParams = {
   ms: 250,
   rush: 0,
   rhythm: 'straight',
+  steps: new Array<Step>(MAX_REPEATS).fill('note'),
   swing: 0,
   human: 0,
   anchor: 'start',
   pattern: 'down',
-  interval: 2,
+  interval: 1,
+  stepIn: 'notes',
   scale: 'major',
   key: 'song',
   harmony: 'none',
@@ -190,7 +201,7 @@ export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo
 /** A complete, valid parameter set from anything (a saved preset, an old version, damaged JSON). */
 export function repairParams(raw: unknown, base: EchoParams = DEFAULT_PARAMS): EchoParams {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const out = { ...base, custom: [...base.custom], levels: [...base.levels] } as EchoParams & Record<string, unknown>;
+  const out = { ...base, custom: [...base.custom], levels: [...base.levels], steps: [...base.steps] } as EchoParams & Record<string, unknown>;
   for (const [id, p] of Object.entries(NUMERIC) as [NumericId, NumericParam][]) {
     const v = src[id];
     if (typeof v === 'number' && Number.isFinite(v)) out[id] = clamp(p.int ? Math.round(v) : v, p.min, p.max);
@@ -202,6 +213,7 @@ export function repairParams(raw: unknown, base: EchoParams = DEFAULT_PARAMS): E
   if (typeof src.rhythm === 'string' && Object.hasOwn(RHYTHMS, src.rhythm)) out.rhythm = src.rhythm as Rhythm;
   if (typeof src.character === 'string') out.character = src.character;
   if (Array.isArray(src.custom)) out.custom = expandSequence(src.custom);
+  if (Array.isArray(src.steps)) out.steps = expandSteps(src.steps);
   if (Array.isArray(src.levels)) out.levels = expandLevels(src.levels);
   return out;
 }
@@ -214,3 +226,5 @@ const expand = (steps: readonly unknown[], lo: number, hi: number, empty: number
 export const expandSequence = (steps: readonly unknown[]): number[] => expand(steps, -MAX_SEMITONES, MAX_SEMITONES, 0);
 /** The same for drawn levels, in %. */
 export const expandLevels = (steps: readonly unknown[]): number[] => expand(steps, 0, 100, 100);
+/** The same for steps. */
+export const expandSteps = (steps: readonly unknown[]): Step[] => Array.from({ length: MAX_REPEATS }, (_, i) => STEPS.find((s) => s === steps[i % Math.max(1, steps.length)]) ?? 'note');

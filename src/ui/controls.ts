@@ -99,12 +99,13 @@ export class PitchPanel extends Panel {
       ['custom', 'CUSTOM', 'Your own melody: draw it in ECHO above. Starts from the pattern you were on.'],
     ]);
     const step = this.label(5, 49, 'STEP');
-    const interval = this.number('interval', [32, 46, 30, 15], 'Step in semitones', 'Semitones from each repetition to the next. On a chord: about how far to leap, always landing on a note of it. Drag up or down, or click and type.', 8);
+    const interval = this.number('interval', [32, 46, 30, 15], 'Step', 'How many notes of the scale (or of the chord) from each repetition to the next. With EXACT SEMITONES, how many semitones. A run that gets two octaves away turns round. Drag up or down, or click and type.', 8);
     const scale = this.select('scale', [66, 46, 142, 15], 'Scale', 'Keeps generated notes in a scale, or makes an arpeggio of a chord. KEY, below, says where it starts. EXACT SEMITONES: no correction.', Object.entries(SCALE_NAMES).map(([value, l]) => ({ value, label: l })));
     const tools = [
-      this.button([5, 46, 67, 15], 'FLIP', 'Turn the melody upside down.', () => this.edit((c) => c.map((v) => -v || 0))),
-      this.button([73, 46, 67, 15], 'DICE', 'A random melody from the scale last chosen.', () => this.dice()),
-      this.button([141, 46, 67, 15], 'ZERO', 'Every repetition back to the original pitch.', () => this.edit((c) => c.map(() => 0))),
+      this.button([5, 46, 51, 15], 'FLIP', 'Turn the melody upside down.', () => this.edit((c) => c.map((v) => -v || 0))),
+      this.button([56, 46, 51, 15], 'DICE', 'A random melody from the scale last chosen.', () => this.dice()),
+      this.button([107, 46, 51, 15], 'ZERO', 'Every repetition back to the original pitch.', () => this.edit((c) => c.map(() => 0))),
+      this.button([158, 46, 50, 15], 'IN KEY', 'Move every note that is outside the scale last chosen, in the KEY below, to the nearest one inside it.', () => this.inKey()),
     ];
     const mouth = this.label(5, 70, 'MOUTH');
     const formant = this.bar('formant', [40, 67, 168, 14], 'Mouth size held', 'STRETCH only. 100%: the same mouth sings every note. 0%: the mouth shrinks for high notes and grows for low ones, like tape without the change of speed.', { format: (v) => (v === 100 ? 'STAYS THE SAME' : v === 0 ? 'MOVES WITH PITCH' : `${v}% HELD`) });
@@ -137,7 +138,7 @@ export class PitchPanel extends Panel {
       method.el.classList.toggle('off', mode === 'tape');
       for (const e of [mouth, formant.el]) e.classList.toggle('off', mode === 'tape' || m === 'grain');
       const exact = app.params.scale === 'chromatic';
-      for (const e of [keyLabel, key.el]) e.classList.toggle('off', exact && app.params.harmony === 'none');
+      for (const e of [keyLabel, key.el]) e.classList.toggle('off', exact && !custom && app.params.harmony === 'none');
     });
   }
 
@@ -146,6 +147,13 @@ export class PitchPanel extends Panel {
 
   private edit(f: (custom: number[]) => number[]): void {
     this.app.set({ pattern: 'custom', custom: f(this.app.melody()) });
+  }
+  private inKey(): void {
+    const { params, tuning } = this.app;
+    // after EXACT SEMITONES: all seven notes of the key
+    const scale = params.scale === 'chromatic' ? 'major' : params.scale;
+    const home = homeOffset({ ...params, scale }, tuning);
+    this.edit((c) => c.map((v) => snapToScale(v, scale, home)));
   }
   /** Small steps mostly, a leap now and then, and never the same note twice running. */
   private dice(): void {

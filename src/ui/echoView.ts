@@ -1,10 +1,10 @@
 /**
  * ECHO: the cascade as a picture you can play with. Time runs across, pitch up and down; each
  * repetition is drawn as its own sound, fading through the dithers as it gets quieter. Drag
- * across it to draw the melody, or, in the other mode, the volume.
+ * across it to draw the melody, or, in the other modes, the volume or the rhythm.
  */
 import type { App } from '../app/app';
-import { levelsOf, MAX_SEMITONES, noteName } from '../engine';
+import { levelsOf, MAX_SEMITONES, noteName, STEPS, type Step } from '../engine';
 import { Surface, type Tone } from './canvas';
 import { localPoint, setTip, trackDrag } from './dom';
 
@@ -15,10 +15,11 @@ const PAN = 15;
 
 export const semitoneText = (st: number): string => (st > 0 ? '+' : st < 0 ? '−' : '') + String(Math.round(Math.abs(st) * 100) / 100);
 
-export type DrawMode = 'pitch' | 'level';
+export type DrawMode = 'pitch' | 'level' | 'step';
 const TIPS: Record<DrawMode, string> = {
   pitch: 'Drag up or down to change the pitch of a repetition; drag across to draw a melody. Shift: tenths of a semitone. Double-click: back to the original pitch. Keys: ← → choose, ↑ ↓ change.',
   level: 'Drag up or down to change the volume of a repetition; drag across to draw a shape. At the bottom it is a rest. Shift: single per cents. Double-click: full level. Keys: ← → choose, ↑ ↓ change.',
+  step: 'Click a repetition: note, hold (the note before it goes on), rest, and round again. Drag across to do the same to several. Keys: ← → choose, ↑ ↓ change.',
 };
 
 export class EchoView {
@@ -38,14 +39,14 @@ export class EchoView {
     /** where to write how it was made and how long it is */
     private facts: HTMLElement,
   ) {
-    this.s = new Surface(parent, ...rect, 'Repetitions: pitch over time. Left and right choose one, up and down change its pitch or its volume');
+    this.s = new Surface(parent, ...rect, 'Repetitions: pitch over time. Left and right choose one, up and down change its pitch, its volume or whether it sounds');
     const e = this.s.el;
     e.style.cursor = 'ns-resize';
-setTip(e, TIPS.pitch);
+    setTip(e, TIPS.pitch);
     e.addEventListener('pointerdown', (ev) => this.press(ev));
     e.addEventListener('pointermove', (ev) => (this.hover = this.at(localPoint(e, ev).x)));
     e.addEventListener('pointerleave', () => (this.hover = -1));
-    e.addEventListener('dblclick', () => this.focus >= 0 && this.put(this.focus, this.mode === 'pitch' ? 0 : 100));
+    e.addEventListener('dblclick', () => this.mode !== 'step' && this.focus >= 0 && this.put(this.focus, this.mode === 'pitch' ? 0 : 100));
     e.addEventListener('keydown', (ev) => this.key(ev));
   }
 
@@ -55,6 +56,7 @@ setTip(e, TIPS.pitch);
   }
   set mode(m: DrawMode) {
     this.drawing = m;
+    this.s.el.style.cursor = m === 'step' ? 'pointer' : 'ns-resize';
     setTip(this.s.el, TIPS[m]);
   }
 
@@ -85,6 +87,18 @@ setTip(e, TIPS.pitch);
     else this.app.setLevel(i, v);
   }
 
+  /** The next thing a step can be. The first has no note before it to hold. */
+  private turned(i: number, by: 1 | -1): Step {
+    const kinds = STEPS.filter((s) => i > 0 || s !== 'hold');
+    return kinds[(kinds.indexOf(this.app.params.steps[i]!) + by + kinds.length) % kinds.length]!;
+  }
+  /** The note that is sounding at step `i`: a held step belongs to the one it holds. */
+  private owner(i: number): number {
+    if (this.mode === 'step') return i;
+    while (i > 0 && this.app.params.steps[i] === 'hold') i--;
+    return i;
+  }
+
   /** The repetition under x: the last one that has begun. */
   private at(x: number): number {
     const v = this.span();
@@ -93,7 +107,7 @@ setTip(e, TIPS.pitch);
     const { reps } = this.app.rendered!.plan;
     let i = 0;
     while (i < reps.length - 1 && reps[i + 1]!.start <= f + 2 * v.per) i++;
-    return i;
+    return this.owner(i);
   }
 
   private press(ev: PointerEvent): void {
@@ -102,6 +116,21 @@ setTip(e, TIPS.pitch);
     this.s.el.focus();
     const p0 = localPoint(this.s.el, ev);
     this.focus = this.at(p0.x);
+    if (this.mode === 'step') {
+      const step = this.turned(this.focus, 1);
+      const paint = (x: number): void => {
+        const to = this.at(x);
+        const dir = Math.sign(to - this.focus);
+        for (let i = this.focus; ; i += dir) {
+          if (i > 0 || step !== 'hold') this.app.setStep(i, step);
+          if (i === to) break;
+        }
+        this.focus = to;
+      };
+      paint(p0.x);
+      trackDrag(ev, this.s.el, ({ dx }) => paint(p0.x + dx));
+      return;
+    }
     const grabbed = this.app.rendered.plan.reps[this.focus]!.semitones;
     // grabbing near a sound moves it from where it is; grabbing far away brings it here
     const { mode } = this;
@@ -122,7 +151,7 @@ setTip(e, TIPS.pitch);
       const from = this.focus;
       const dir = Math.sign(to - from);
       const start = mode === 'pitch' ? (params.pattern === 'custom' ? params.custom[from]! : v) : params.volume === 'draw' ? params.levels[from]! : v;
-      for (let i = from + dir; dir && i !== to; i += dir) this.put(i, Math.round(start + ((v - start) * (i - from)) / (to - from)));
+      for (let i = from + dir; dir && i !== to; i += dir) if (this.owner(i) === i) this.put(i, Math.round(start + ((v - start) * (i - from)) / (to - from)));
       this.focus = to;
       this.put(to, v);
     };
@@ -147,10 +176,20 @@ setTip(e, TIPS.pitch);
     const n = params.repeats;
     this.focus = Math.min(this.focus, n - 1);
     const k = ev.key;
-    if (k === 'ArrowRight') this.focus = Math.min(n - 1, this.focus + 1);
-    else if (k === 'ArrowLeft') this.focus = Math.max(0, this.focus - 1);
+    if (k === 'ArrowRight') {
+      let to = this.focus + 1;
+      while (to < n && this.owner(to) !== to) to++;
+      if (to < n) this.focus = to;
+    } else if (k === 'ArrowLeft') this.focus = this.owner(Math.max(0, this.focus - 1));
     else if (k === 'ArrowUp' || k === 'ArrowDown') {
       const up = k === 'ArrowUp' ? 1 : -1;
+      if (this.mode === 'step') this.app.setStep(this.focus, this.turned(this.focus, up));
+      this.focus = this.owner(this.focus);
+      if (this.mode === 'step') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        return;
+      }
       if (this.mode === 'level') {
         const was = Math.round(100 * levelsOf(params, n)[this.focus]!);
         this.app.setLevel(this.focus, Math.max(0, Math.min(100, was + up * (ev.shiftKey ? 1 : 5))));
@@ -232,8 +271,34 @@ setTip(e, TIPS.pitch);
       shape(shapes[rep.index]!, x0, x1, rep.semitones, rep.gain, levels ? 'grey' : tone, s.note(rep.semitones));
     }
     // marks on top, so an overlapping neighbour never hides them
+    const steps = this.mode === 'step';
     for (const rep of plan.reps) {
       const x0 = Math.round(x(rep.start));
+      if (rep.step !== 'note') {
+        const lit = steps && (rep.index === this.hover || (document.activeElement === s.el && rep.index === this.focus));
+        // a hold is drawn on the note it holds; a rest where its note would be
+        let i = rep.index;
+        while (i > 0 && plan.reps[i]!.step === 'hold') i--;
+        const of = plan.reps[i]!;
+        const held = rep.step === 'hold' && of.step === 'note';
+        const cy = levels ? this.levelY(held ? of.gain : 0) : y(held ? of.semitones : rep.semitones);
+        g.fillStyle = s.color('paper');
+        g.fillRect(x0 - 1, cy - 4, 3, 9);
+        if (held) {
+          g.fillStyle = s.note(of.semitones);
+          g.fillRect(x0, cy - 4, 1, 9);
+        } else s.dotted(x0, cy - 4, 9, true, 'ink', 2);
+        if (lit || (steps && !crowded) || (levels && !held && !crowded)) {
+          const text = held ? 'HOLD' : 'REST';
+          s.g.font = '10px Tiny5, sans-serif';
+          const tw = Math.ceil(s.g.measureText(text).width);
+          const ty = Math.max(9, cy - 14);
+          g.fillStyle = s.color(lit ? 'ink' : 'paper');
+          g.fillRect(x0 - 1, ty - 8, tw + 4, 10);
+          s.text(text, x0 + 1, ty, lit ? 'paper' : 'ink', { size: 10 });
+        }
+        continue;
+      }
       const color = s.note(rep.semitones);
       // the mark: a handle at its pitch, or a line across at its level
       const cy = levels ? this.levelY(rep.gain) : y(rep.semitones);

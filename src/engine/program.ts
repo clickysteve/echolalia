@@ -46,7 +46,7 @@ export function renderCascade(source: Audio, selection: Fragment, p: EchoParams,
     const share = 1 / Math.sqrt(1 + 0.5 * rep.harmony.length);
     for (const st of [rep.semitones, ...rep.harmony]) {
       const gain = rep.gain * share * (st === rep.semitones ? 1 : 0.7);
-      mixRepetition({ ...rep, gain }, v.pitched(st + rep.detune, rep.reversed, p), p, source.sampleRate, wet[0], wet[1], plan.wetStart);
+      mixRepetition({ ...rep, gain }, v.pitched(st + rep.detune, rep.reversed, p, rep.hold), p, source.sampleRate, wet[0], wet[1], plan.wetStart);
     }
   }
   if (process && p.character !== 'clean') wet = process(wet, source.sampleRate, p.character);

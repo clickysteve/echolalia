@@ -2,7 +2,7 @@
  * Application state: the source, the selection, the settings, undo, and what is rendered. No DOM.
  * The interface calls the methods and redraws on `onChange`.
  */
-import { applyPreset, clampFragment, findEndings, findHits, fragmentProgram, repairParams, sourceToOutput, toCustom, toLevels, UNTUNED, type Audio, type EchoParams, type Fragment, type Hit, type Loop, type Tuning } from '../engine';
+import { applyPreset, clampFragment, countInNotes, findEndings, findHits, fragmentProgram, repairParams, sourceToOutput, toCustom, toLevels, UNTUNED, type Audio, type EchoParams, type Fragment, type Step, type Hit, type Loop, type Tuning } from '../engine';
 import { LivePlayer } from '../audio/live';
 import type { ExportWhat, RenderReply } from '../audio/protocol';
 import { Renderer } from '../audio/renderer';
@@ -195,6 +195,7 @@ export class App {
   }
 
   set(patch: Partial<EchoParams>): void {
+    patch = countInNotes(this.params, patch);
     // CUSTOM and DRAWN, chosen with nothing drawn yet, start from what is sounding now
     if (patch.pattern === 'custom' && !patch.custom && this.params.custom.every((v) => v === 0)) patch = { ...patch, custom: this.melody() };
     if (patch.volume === 'draw' && !patch.levels && this.params.levels.every((v) => v === 100)) patch = { ...patch, levels: toLevels(this.params) };
@@ -218,7 +219,16 @@ export class App {
   setLevel(index: number, percent: number): void {
     const levels = toLevels(this.params);
     levels[index] = percent;
-    this.set({ volume: 'draw', levels });
+    // turned up from nothing, a rest is a note again
+    const wake = percent > 0 && this.params.steps[index] === 'rest';
+    this.set({ volume: 'draw', levels, ...(wake && { steps: this.params.steps.map((s, i) => (i === index ? 'note' : s)) }) });
+  }
+
+  /** Make one repetition a note, a hold or a rest. Its pitch and its level stay for when it returns. */
+  setStep(index: number, step: Step): void {
+    const steps = [...this.params.steps];
+    steps[index] = step;
+    this.set({ steps });
   }
 
   /** Set the tempo from the recording. Returns it, or null if there is none to be heard. */

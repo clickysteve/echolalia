@@ -1,11 +1,11 @@
 /** Drums, levels, keys, rhythm and harmony. */
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_PARAMS, expandLevels, expandSequence, findHits, findKey, findTempo, FragmentVoices, harmonyNotes, homeOffset, levelsOf, onsets, patternOffsets, planCascade, renderCascade, renderProgram, repairParams, SCALES,
+  DEFAULT_PARAMS, expandLevels, expandSequence, expandSteps, findHits, findKey, findTempo, FragmentVoices, harmonyNotes, holdMap, homeOffset, levelsOf, onsets, patternOffsets, planCascade, renderCascade, renderProgram, repairParams, SCALES,
   snapToScale, toCustom, toLevels, type EchoParams, type Tuning,
 } from '../src/engine';
 import { demoDrums, demoVoice } from '../src/engine/demo';
-import { audio, level, middle, sine, SR, vowel } from './signals';
+import { audio, centsOff, level, middle, peakHz, rmsOf, sine, SR, vowel } from './signals';
 
 const P = (p: Partial<EchoParams> = {}): EchoParams => ({ ...DEFAULT_PARAMS, scale: 'chromatic', sync: false, ms: 200, ...p });
 const SEL = { start: 20000, end: 30000 };
@@ -76,8 +76,9 @@ describe('key', () => {
     for (let home = 0; home < 12; home++) for (const st of [-24, 24]) expect(Math.abs(snapToScale(st, 'minorChord', home))).toBeLessThanOrEqual(24);
   });
   it('chords make arpeggios that never repeat a note, and turn round at the limits', () => {
-    expect(patternOffsets(P({ scale: 'majorChord', pattern: 'up', interval: 2 }), 5)).toEqual([4, 7, 12, 16, 19]);
-    expect(patternOffsets(P({ scale: 'minorChord', pattern: 'down', interval: 2 }), 4)).toEqual([-5, -9, -12, -17]);
+    expect(patternOffsets(P({ scale: 'majorChord', pattern: 'up', interval: 1 }), 5)).toEqual([4, 7, 12, 16, 19]);
+    expect(patternOffsets(P({ stepIn: 'semitones', scale: 'majorChord', pattern: 'up', interval: 2 }), 5)).toEqual([4, 7, 12, 16, 19]);
+    expect(patternOffsets(P({ stepIn: 'semitones', scale: 'minorChord', pattern: 'down', interval: 2 }), 4)).toEqual([-5, -9, -12, -17]);
     const long = patternOffsets(P({ scale: 'majorChord', pattern: 'up', interval: 3 }), 32);
     for (let i = 1; i < long.length; i++) expect(long[i]).not.toBe(long[i - 1]);
     expect(Math.max(...long)).toBeLessThanOrEqual(24);
@@ -151,6 +152,61 @@ describe('rhythm', () => {
   });
 });
 
+describe('holds and rests', () => {
+  const steps = (s: string) => expandSteps([...s].map((c) => (c === 'x' ? 'note' : c === '-' ? 'hold' : 'rest')));
+  const plan = (s: string, p: Partial<EchoParams> = {}) => planCascade(SR * 4, SR, SEL, P({ steps: steps(s), repeats: s.length, decay: 0, tails: 'cut', ...p })).reps;
+  const gap = 0.2 * SR;
+  it('a note lasts through its holds and stops at the next note or rest', () => {
+    const r = plan('x--x.x-');
+    expect(r.map((x) => x.gain)).toEqual([1, 0, 0, 1, 0, 1, 0]);
+    expect(r[0]!.length).toBe(3 * gap);
+    expect(r[3]!.length).toBe(gap);
+    // the last rings to its own end, on top of the hold
+    expect(r[5]!.length).toBe(10000 + gap);
+    expect(plan('x--x', { tails: 'ring' })[0]!.length).toBe(10000 + 2 * gap);
+  });
+  it('a hold with nothing to hold is silent, and pitches keep their places', () => {
+    expect(plan('-x.-x').map((x) => x.gain)).toEqual([0, 1, 0, 0, 1]);
+    expect(plan('x.-x').map((x) => x.semitones)).toEqual(plan('xxxx').map((x) => x.semitones));
+  });
+  it('tape does not lengthen: the note rings on through the hold', () => {
+    expect(plan('x-x', { mode: 'tape', interval: 0, ms: 100 })[0]!.length).toBe(Math.min(10000, 0.2 * SR));
+  });
+  it('nothing but rests is silence', () => {
+    const { program } = renderCascade(audio(vowel(200, 1)), SEL, P({ steps: steps('.'), character: 'cassette' }));
+    expect(program.wet[0].every((v) => v === 0)).toBe(true);
+  });
+  it('reads on without a jump, and ends at the end', () => {
+    for (const [n, extra, turn] of [[10000, 300, 8000], [10000, 90000, 4000], [500, 441000, 425], [10000, 12000, 8500]] as const) {
+      const at = holdMap(n, extra, turn);
+      expect(at(0)).toBe(0);
+      expect(at(n + extra)).toBeCloseTo(n, 6);
+      for (let t = 1; t <= n + extra; t += 1) {
+        const v = at(t);
+        if (Math.abs(v - at(t - 1)) > 1.0001 || v < 0 || v > n) throw new Error(`${n} ${extra} at ${t}`);
+      }
+    }
+  });
+  for (const method of ['voice', 'chord'] as const)
+    it.each([-7, 0, 5])(`${method}: a held note at %i st stays in tune and steady to the end`, (st) => {
+      const x = vowel(200, 1);
+      const hold = SR;
+      const [out] = new FragmentVoices(audio(x), SEL).pitched(st, false, { mode: 'stretch', method, formant: 100 }, hold);
+      expect(out!.length).toBe(10000 + hold);
+      const f0 = 200 * 2 ** (st / 12);
+      const loud = rmsOf(x.subarray(SEL.start, SEL.end));
+      for (let from = 2000; from + 8000 < out!.length; from += 8000) {
+        const part = out!.subarray(from, from + 8000);
+        let h = 1;
+        for (let k = 1; k * f0 < 1500; k++) if (level(part, k * f0) > level(part, h * f0)) h = k;
+        expect(Math.abs(centsOff(peakHz(part, h * f0, 60), h * f0))).toBeLessThanOrEqual(12);
+        expect(level(part, (h + 0.5) * f0)).toBeLessThan(level(part, h * f0) * 0.15);
+        expect(rmsOf(part) / loud).toBeGreaterThan(0.8);
+        expect(rmsOf(part) / loud).toBeLessThan(1.25);
+      }
+    });
+});
+
 describe('drums', () => {
   const kit = demoDrums();
   const step = 0.15;
@@ -205,6 +261,7 @@ describe('older settings', () => {
     const old = { repeats: 5, decay: 30, custom: expandSequence([1]) };
     expect(repairParams(old)).toMatchObject({ volume: 'fade', rhythm: 'straight', swing: 0, human: 0, harmony: 'none', decay: 30 });
     expect(repairParams({ levels: [50, 'x', 900], volume: 'loud', rhythm: 'toString', key: 'H' })).toMatchObject({ volume: 'fade', rhythm: 'straight', key: 'song' });
+    expect(repairParams({ steps: ['rest', 'x', 'hold'] }).steps.slice(0, 4)).toEqual(['rest', 'note', 'hold', 'rest']);
     expect(repairParams({ levels: [50, 'x', 900] }).levels.slice(0, 4)).toEqual([50, 100, 100, 50]);
   });
 });

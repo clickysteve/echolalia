@@ -76,9 +76,10 @@ The amounts come from the number of the repetition, not from chance, so playback
 
 ## Notes
 
-Generated notes are snapped to a scale, the nearest note winning and ties going away from the fragment,
-so a sequence keeps moving. On a chord, UP and DOWN go from chord tone to chord tone and turn round at
-the limits.
+DOWN, UP and ALTERNATE walk through the notes of the scale or chord, STEP notes at a time (semitones
+when there is no scale), and turn round at two octaves. Settings from before STEP counted notes carry
+`stepIn: 'semitones'`: they go up in semitones and take the nearest note, as they did when they were
+saved. Changing the pattern, the step or the scale moves them to notes.
 
 Where the scale starts (KEY) matters: a major scale built on the third of a key leaves that key. So
 `engine/listen.ts` looks for the key of the recording. For a single voice it uses the notes held for
@@ -89,6 +90,15 @@ the note of the fragment is not clear, the scale starts on the fragment, as KEY:
 
 Harmony is found in the seven-note scale around the one chosen, and each voice is made from the
 original fragment like everything else.
+
+## Holds and rests
+
+A step can be a note, a hold or a rest. Each keeps its pitch and level, so turning one off moves nothing
+else. A held note is made longer from the fragment itself: it is sung up to the last loud place, back and
+forth over the vowel before that, and on to its end (`holdMap` in `engine/voice.ts`). It is not slowed
+down, so a vibrato keeps its speed. VOICE takes the nearest cycle at each place. CHORD finds each partial's
+frequency from the sound just before the place, and not from the last frame, which may lie the other way.
+If the vowel changes a lot, a long hold makes the change audible as a slow wave.
 
 ## Drums
 

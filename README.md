@@ -32,9 +32,9 @@ and your own presets are still there when you come back.
 | Window | What it does |
 |---|---|
 | **WORD** | The recording and the fragment. The bars underneath are suggestions (syllable endings, or drum hits); the ticks above are where repetitions land. |
-| **ECHO** | The cascade: time across, pitch up and down, left and right along the bottom. Paler is quieter. **DRAW PITCH**: drag to write a melody; Shift for tenths of a semitone; double-click to reset a note. **DRAW VOLUME**: drag to write the levels; all the way down is a rest. |
+| **ECHO** | The cascade: time across, pitch up and down, left and right along the bottom. Paler is quieter. **DRAW PITCH**: drag to write a melody; Shift for tenths of a semitone; double-click to reset a note. **DRAW VOLUME**: drag to write the levels; all the way down is a rest. **DRAW RHYTHM**: click a repetition to make it a hold (the note before it goes on), then a rest, then a note again; drag to do several. |
 | **PRESETS** | Different ideas, some of them for drums, and yours. A preset does not change the tempo, the key or the stretch method, which belong to the recording. |
-| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE or CUSTOM; step in semitones; a scale, or a chord to make an arpeggio. **KEY** is where the scale starts: SONG listens for the key of the recording, so the notes fit it. **HARMONY** adds a third, fifth, octave or triad. FLIP, DICE and ZERO work on a custom melody. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
+| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE or CUSTOM; how many notes of the scale each step is; a scale, or a chord to make an arpeggio. **KEY** is where the scale starts: SONG listens for the key of the recording, so the notes fit it. **HARMONY** adds a third, fifth, octave or triad. FLIP, DICE, ZERO and IN KEY work on a custom melody. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
 | **TIME** | How many, how far apart (note lengths at a tempo, or milliseconds). **FIND** listens for the tempo. **RHYTHM** (tresillo, son clave…) and **SWING**, **RUSH** to speed up or slow down, and whether to count from the start of the fragment (keeps its rhythm) or its end. |
 | **SHAPE** | Volume (FADES, GROWS, SWELLS, DIPS, ACCENTS or DRAWN), stereo spread, attack and release, overlapping or cut tails, reverse. **HUMAN** makes time, level and pitch a little uneven. |
 | **OUT LOUD** | Play, loop, export, and the mix. **UNDER** is what the original does meanwhile: GOES ON, DUCKS, STOPS, or WAITS (the song pauses for the cascade, then carries on). **CHARACTER** ages or crushes the repetitions only. LEVEL is for your ears and does not change the export. |
@@ -86,6 +86,7 @@ is a bug in npm 10: use `npx npm@11 install …`.
 - One cascade at a time. For more, export and load the result.
 - STRETCH is cleanest within about an octave. Further is an effect, not a disguise. More in
   [docs/DSP.md](docs/DSP.md#where-it-fails).
+- TAPE cannot make a sound longer: there, a held note only rings on to its own end.
 - CHORD is the slow method: a long fragment with many different notes can take a few seconds the
   first time. ECHO says WORKING IT OUT. Playback carries on with the old settings meanwhile.
 - Recordings up to 10 minutes and 250 MB; fragments from 10 ms to 10 seconds; the first two channels.

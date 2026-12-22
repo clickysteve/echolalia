@@ -65,9 +65,45 @@ export function snapToScale(st: number, scale: Scale, home = 0): number {
   return best;
 }
 
-type Melody = Pick<EchoParams, 'pattern' | 'interval' | 'scale' | 'custom' | 'key'>;
+type Melody = Pick<EchoParams, 'pattern' | 'interval' | 'stepIn' | 'scale' | 'custom' | 'key'>;
 
-/** An arpeggio: the chord tone nearest to one step further on, always a new one; it turns round at the limits. */
+/**
+ * low, low + 1 … top … low + 1, low, low + 1 …: a run that reaches the limit turns round instead of
+ * sticking there. `n` counts from `low`.
+ */
+function bounce(n: number, low: number, top: number): number {
+  const span = top - low;
+  if (span <= 0) return top;
+  const k = (n - low) % (2 * span);
+  return low + (k <= span ? k : 2 * span - k);
+}
+
+/**
+ * `n` steps from the fragment, up (1) or down (-1), in notes of the scale. After turning round it
+ * comes back as far as step `low`: 0 is the fragment's own note.
+ */
+function walk(p: Melody, home: number, n: number, dir: 1 | -1, low: 0 | 1): number {
+  if (p.interval <= 0) return 0;
+  if (p.scale === 'chromatic') return dir * p.interval * bounce(n, low, Math.floor(MAX_SEMITONES / p.interval)) + 0;
+  const way = scaleNotes(p.scale, home).filter((st) => st * dir > 0).sort((a, b) => dir * (a - b));
+  const size = Math.min(way.length, Math.max(1, Math.round(p.interval)));
+  const k = size * bounce(n, low, Math.floor(way.length / size));
+  return k ? way[k - 1]! : 0;
+}
+
+/**
+ * Settings counted in semitones keep doing so, so that what was saved sounds as it did, until the
+ * pattern, its step or its scale is changed: then the step becomes about as many notes.
+ */
+export function countInNotes(now: EchoParams, patch: Partial<EchoParams>): Partial<EchoParams> {
+  const touched = patch.interval !== undefined || patch.scale !== undefined || (patch.pattern !== undefined && patch.pattern !== 'custom');
+  if (now.stepIn === 'notes' || patch.stepIn || !touched) return patch;
+  const scale = patch.scale ?? now.scale;
+  const interval = patch.interval ?? (scale === 'chromatic' || !now.interval ? now.interval : Math.max(1, Math.round((now.interval * SCALES[scale].length) / 12)));
+  return { ...patch, stepIn: 'notes', interval };
+}
+
+/** An arpeggio in semitones: the chord tone nearest to one step further on, always a new one; it turns round at the limits. */
 function arpeggio(p: Melody, home: number, count: number): number[] {
   const notes = scaleNotes(p.scale, home);
   let dir = p.pattern === 'up' ? 1 : -1;
@@ -89,6 +125,8 @@ function arpeggio(p: Melody, home: number, count: number): number[] {
 export function patternOffsets(p: Melody, count: number, t: Tuning = UNTUNED): number[] {
   if (p.pattern === 'custom') return Array.from({ length: count }, (_, i) => clamp(p.custom[i] ?? 0, -MAX_SEMITONES, MAX_SEMITONES));
   const home = homeOffset(p, t);
+  if (p.stepIn === 'notes')
+    return Array.from({ length: count }, (_, i) => (p.pattern === 'alternate' ? walk(p, home, (i >> 1) + 1, i % 2 ? -1 : 1, 1) : walk(p, home, i + 1, p.pattern === 'up' ? 1 : -1, 0)));
   if (p.pattern !== 'alternate' && CHORDS.includes(p.scale)) return arpeggio(p, home, count);
   return Array.from({ length: count }, (_, i) => {
     const st = p.pattern === 'alternate' ? (i % 2 ? -p.interval : p.interval) : (p.pattern === 'up' ? 1 : -1) * p.interval * (i + 1);

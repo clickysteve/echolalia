@@ -97,7 +97,8 @@ export class Envelopes {
   }
 }
 
-export function vocoder(channels: readonly Float32Array[], start: number, length: number, sampleRate: number, ratio: number, formantRatio: number, envelopes = new Envelopes(channels, sampleRate)): Float32Array[] {
+/** `map`: which frame of the fragment to sing at a frame of the output (default: the same one). */
+export function vocoder(channels: readonly Float32Array[], start: number, length: number, sampleRate: number, ratio: number, formantRatio: number, envelopes = new Envelopes(channels, sampleRate), map?: (frame: number) => number): Float32Array[] {
   const n = frameSize(sampleRate);
   const half = n / 2;
   const win = hann(n);
@@ -108,7 +109,12 @@ export function vocoder(channels: readonly Float32Array[], start: number, length
   const lead = Math.ceil(n / hopOut);
   const frames = Math.ceil(outLen / hopOut) + 2 * lead;
   const holding = Math.abs(formantRatio / ratio - 1) > 1e-3;
-  const readPos = (m: number): number => start + Math.round(((m - lead) * hopOut) / ratio) - half;
+  const readPos = (m: number): number => {
+    const t = ((m - lead) * hopOut) / ratio;
+    return start + Math.round(map ? map(t) : t) - half;
+  };
+  // a held note is read back and forth, so the frame before is not the sound just before: look there
+  const back = Math.max(1, Math.round(hopOut / ratio));
 
   // transients are decided once, on the sum, so that every channel resets together
   const reset = new Uint8Array(frames);
@@ -147,7 +153,15 @@ export function vocoder(channels: readonly Float32Array[], start: number, length
     const env = new Float64Array(half + 1);
     for (let m = 0; m < frames; m++) {
       const at = readPos(m);
-      const step = m ? at - readPos(m - 1) : 0;
+      const step = map ? back : m ? at - readPos(m - 1) : 0;
+      if (map && m) {
+        for (let i = 0; i < n; i++) {
+          re[i] = (ch[at - back + i] ?? 0) * win[i]!;
+          im[i] = 0;
+        }
+        fft(re, im);
+        for (let k = 0; k <= half; k++) lastPhase[k] = Math.atan2(im[k]!, re[k]!);
+      }
       for (let i = 0; i < n; i++) {
         re[i] = (ch[at + i] ?? 0) * win[i]!;
         im[i] = 0;

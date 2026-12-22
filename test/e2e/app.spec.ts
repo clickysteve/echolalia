@@ -184,6 +184,80 @@ test('volume: shapes, and drawing one', async ({ app }) => {
   expect(s.plan!.reps.map((r) => r.semitones)).toEqual(plan!.reps.map((r) => r.semitones));
 });
 
+test('rhythm: holds and rests, by hand', async ({ app }) => {
+  await button(app, 'DRAW RHYTHM').click();
+  const echo = app.getByLabel('Repetitions: pitch over time');
+  const box = (await echo.boundingBox())!;
+  const x = async (i: number) => {
+    const plan = (await state(app)).plan!;
+    return box.x + ((26 + ((plan.reps[i]!.start + 4000 - plan.fragment.start) / (plan.wetEnd - plan.fragment.start)) * (636 - 32)) / 636) * box.width;
+  };
+  const before = (await state(app)).plan!;
+  // a drag holds the first note over the next two; clicking twice makes a rest
+  await app.mouse.move(await x(1), box.y + 60);
+  await app.mouse.down();
+  await app.mouse.move(await x(2), box.y + 60, { steps: 4 });
+  await app.mouse.up();
+  await ready(app);
+  for (let i = 0; i < 2; i++) {
+    await app.mouse.click(await x(4), box.y + 60);
+    await ready(app);
+  }
+  let s = await state(app);
+  expect(s.params.steps.slice(0, 6)).toEqual(['note', 'hold', 'hold', 'note', 'rest', 'note']);
+  expect(s.plan!.reps.map((r) => r.gain > 0)).toEqual([true, false, false, true, false, true]);
+  expect(s.plan!.reps[0]!.length).toBeGreaterThan(2.5 * before.reps[0]!.length);
+  expect(s.plan!.reps.map((r) => r.semitones)).toEqual(before.reps.map((r) => r.semitones));
+  // dragging a held step's pitch moves the note that is sounding
+  await button(app, 'DRAW PITCH').click();
+  await app.mouse.move(await x(2), box.y + 100);
+  await app.mouse.down();
+  await app.mouse.move(await x(2), box.y + 20, { steps: 4 });
+  await app.mouse.up();
+  s = await state(app);
+  expect(s.params.custom[0]).toBeGreaterThan(0);
+  expect(s.params.custom[2]).toBe(before.reps[2]!.semitones);
+  // the drag was one step to undo
+  await app.keyboard.press('Control+z');
+  await app.keyboard.press('Control+z');
+  await app.keyboard.press('Control+z');
+  expect((await state(app)).params.steps.slice(0, 5)).toEqual(['note', 'hold', 'hold', 'note', 'note']);
+  await app.keyboard.press('Control+z');
+  expect((await state(app)).params.steps.every((v) => v === 'note')).toBe(true);
+});
+
+test('settings saved by the first versions sound the same, until changed', async ({ app }) => {
+  const old = await app.evaluate(() => {
+    const { stepIn: _, steps: _s, ...params } = window.echolalia.params;
+    return { ...params, key: 'sung', interval: 2, scale: 'major', pattern: 'down' };
+  });
+  await app.addInitScript((params) => {
+    localStorage.setItem('echolalia.session', JSON.stringify({ source: null, name: 'x', selection: { start: 118000, end: 129000 }, params, presetId: null }));
+    localStorage.setItem('echolalia.presets', JSON.stringify([{ id: 'user-1', name: 'Mine', params }]));
+  }, old);
+  await app.reload();
+  const melody = async () => {
+    await ready(app);
+    return (await state(app)).plan!.reps.map((r) => r.semitones);
+  };
+  expect(await melody()).toEqual([-3, -5, -7, -8, -10, -12]);
+  await button(app, 'UP').click();
+  expect(await melody()).toEqual([2, 4, 5, 7, 9, 11]);
+  await app.locator('.presetlist .row', { hasText: 'Mine' }).click();
+  expect(await melody()).toEqual([-3, -5, -7, -8, -10, -12]);
+});
+
+test('IN KEY moves a drawn melody into the key', async ({ app }) => {
+  const outside = async () => {
+    await ready(app);
+    return (await state(app)).plan!.reps.filter((r) => ![9, 11, 1, 2, 4, 6, 8].includes((61 + r.semitones) % 12)).length;
+  };
+  await app.locator('.presetlist .row', { hasText: 'Stacked Choir' }).click();
+  expect(await outside()).toBeGreaterThan(0);
+  await button(app, 'IN KEY').click();
+  expect(await outside()).toBe(0);
+});
+
 test('colours: the switcher, the editor, and a reload', async ({ app }) => {
   const css = (name: string) => app.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
   const menu = async (item: string) => {

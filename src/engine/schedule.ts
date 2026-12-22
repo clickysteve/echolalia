@@ -2,7 +2,7 @@
  * From settings to a plan: when each repetition starts, how long it sounds, its pitch, level and
  * place, and what the original recording does meanwhile. Pure arithmetic in frames; no audio.
  */
-import { clamp, DIVISIONS, MAX_FRAGMENT_SECONDS, MAX_REPEATS, MIN_FRAGMENT_SECONDS, RHYTHMS, type EchoParams } from './params';
+import { clamp, DIVISIONS, MAX_FRAGMENT_SECONDS, MAX_REPEATS, MIN_FRAGMENT_SECONDS, RHYTHMS, type EchoParams, type Step } from './params';
 import { harmonyNotes, patternOffsets, semitonesToRatio, UNTUNED, type Tuning } from './pitch';
 
 /** A half-open range of frames in the source. */
@@ -23,6 +23,9 @@ export interface Repetition {
   /** other pitches sounding with it */
   harmony: number[];
   gain: number;
+  step: Step;
+  /** frames that later steps hold it on for */
+  hold: number;
   /** -1 left .. 1 right */
   pan: number;
   reversed: boolean;
@@ -161,20 +164,33 @@ export function planCascade(sourceFrames: number, sampleRate: number, selection:
   });
   const gains = levelsOf(p, p.repeats);
   const pitches = patternOffsets(p, p.repeats, tuning);
+  const { steps } = p;
+  /** the last step that repetition `i` is held through (itself, when it is not) */
+  const through = (i: number): number => {
+    let k = i;
+    while (steps[i] === 'note' && k + 1 < p.repeats && steps[k + 1] === 'hold') k++;
+    return k;
+  };
+  const longest = Math.round(MAX_FRAGMENT_SECONDS * sampleRate);
   const reps = pitches.map((semitones, i): Repetition => {
     const start = at[i]!;
     const detune = human * wobble(i, 2) * 0.2;
     const harmony = harmonyNotes(p, semitones, tuning);
-    const full = p.mode === 'tape' ? Math.max(1, Math.round(natural / semitonesToRatio(semitones + detune))) : natural;
-    const last = i === p.repeats - 1;
+    const to = through(i);
+    // tape has no way to make a sound longer: held, it only rings on
+    const hold = p.mode === 'tape' ? 0 : Math.min(longest, at[to]! - start);
+    const full = p.mode === 'tape' ? Math.max(1, Math.round(natural / semitonesToRatio(semitones + detune))) : natural + hold;
+    const last = to === p.repeats - 1;
     return {
       index: i,
       start,
-      length: p.tails === 'cut' && !last ? Math.min(full, at[i + 1]! - start) : full,
+      length: p.tails === 'cut' && !last ? Math.min(full, at[to + 1]! - start) : full,
       semitones,
       detune,
       harmony,
-      gain: gains[i]! * (1 - human * 0.2 * (1 + wobble(i, 3))),
+      step: steps[i]!,
+      hold,
+      gain: steps[i] !== 'note' ? 0 : gains[i]! * (1 - human * 0.2 * (1 + wobble(i, 3))),
       pan: panAt(p, i, p.repeats),
       reversed: p.reverse === 'all' || (p.reverse === 'alternate' && i % 2 === 0),
     };

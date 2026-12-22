@@ -62,7 +62,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>): Promise<void> => {
     const top = Math.max(1e-6, ...own);
     const shapes = plan.reps.map((r) => {
       const n = r.length;
-      return outline(voices!.pitched(r.semitones + r.detune, r.reversed, m.params), n, (i) => envelopeAt(i, n, (m.params.attack / 1000) * sr, (m.params.release / 1000) * sr) / top);
+      if (r.gain <= 0) return new Float32Array(SHAPE_BINS);
+      return outline(voices!.pitched(r.semitones + r.detune, r.reversed, m.params, r.hold), n, (i) => envelopeAt(i, n, (m.params.attack / 1000) * sr, (m.params.release / 1000) * sr) / top);
     });
     shapes.push(own.map((v) => v / top));
     send({ type: 'rendered', id: m.id, plan, program, method, tuning, shapes }, [program.wet[0].buffer as ArrayBuffer, program.wet[1].buffer as ArrayBuffer]);

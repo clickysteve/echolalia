@@ -42,17 +42,17 @@ const write = (key: string, value: unknown): boolean => {
 };
 
 export function loadSession(): Session | null {
-  // (a session from before there were keys keeps the notes it had: `key: 'sung'` below)
+  // (older sessions and presets keep the notes they had: `key: 'sung'` and `stepIn: 'semitones'` below)
   const s = read(SESSION) as Partial<Session> | null;
   if (!s || typeof s !== 'object' || !s.selection || !Number.isFinite(s.selection.start) || !Number.isFinite(s.selection.end)) return null;
-  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words' };
+  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', stepIn: 'semitones', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words' };
 }
 export const saveSession = (s: Session): boolean => write(SESSION, s);
 
 export function userPresets(): UserPreset[] {
   const list = read(PRESETS);
   if (!Array.isArray(list)) return [];
-  return list.filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string').map((p) => ({ id: p.id, name: p.name, params: presetParams(repairParams(p.params)) }));
+  return list.filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string').map((p) => ({ id: p.id, name: p.name, params: presetParams(repairParams({ stepIn: 'semitones', ...p.params })) }));
 }
 export const saveUserPresets = (list: readonly UserPreset[]): boolean => write(PRESETS, list);
 
