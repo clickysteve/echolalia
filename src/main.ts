@@ -1,0 +1,573 @@
+/** ECHOLALIA: the page. Builds the screen, connects it to the App, and looks after files. */
+import './ui/style.css';
+import { fileName, slug } from '@slopfactory/core/export';
+import { decodeSample } from '@slopfactory/core/sampler';
+import { App, type Change } from './app/app';
+import { keepSource, loadSession, saveSession, storedSource } from './app/session';
+import type { ExportWhat } from './audio/protocol';
+import { Recorder } from './audio/recorder';
+import { encodeWav24, type BitDepth } from './audio/wav';
+import { DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
+import { demoVoice } from './engine/demo';
+import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './ui/controls';
+import { alertDialog, closeDialog, dialogOpen, openDialog } from './ui/dialogs';
+import { el, esc, setTip, view } from './ui/dom';
+import { EchoView } from './ui/echoView';
+import { installPalette, paletteWindow } from './ui/palette';
+import { PresetsPanel } from './ui/presetsPanel';
+import { installTooltips } from './ui/tooltip';
+import { isTransportKey } from './ui/transportKey';
+import { WaveView } from './ui/waveView';
+import { Button, MWindow, NumBox, typing } from './ui/widgets';
+
+const W = 880;
+const H = 470;
+const REPO = 'https://github.com/clickysteve/echolalia';
+const MB = 1024 * 1024;
+const LIMITS = { maxBytes: 250 * MB, maxSeconds: 600 };
+const DEMO_NAME = 'Today (demo)';
+const GREETING = 'Pick the end of a word. Press Space.';
+
+// ------------------------------------------------------------------ screen
+const palettes = installPalette();
+const stage = el('div', '', document.body);
+stage.id = 'stage';
+const screen = el('div', '', stage);
+screen.id = 'screen';
+screen.style.width = W + 'px';
+screen.style.height = H + 'px';
+function fit(): void {
+  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  view.scale = s;
+  screen.style.transform = `scale(${s})`;
+  screen.style.left = Math.max(0, Math.round((window.innerWidth - W * s) / 2)) + 'px';
+  screen.style.top = Math.max(0, Math.round((window.innerHeight - H * s) / 2)) + 'px';
+}
+window.addEventListener('resize', fit);
+fit();
+
+const menubar = el('div', '', screen);
+menubar.id = 'menubar';
+
+const saved = loadSession();
+const app = new App(saved?.params ?? DEFAULT_PARAMS);
+
+// ------------------------------------------------------------------ status
+let statusTimer: number | undefined;
+function say(text: string, seconds = 6): void {
+  statusEl.textContent = text;
+  setTip(statusEl, text);
+  window.clearTimeout(statusTimer);
+  statusTimer = window.setTimeout(() => {
+    statusEl.textContent = GREETING;
+    setTip(statusEl, GREETING);
+  }, seconds * 1000);
+}
+const fail = (e: unknown): void => void alertDialog(screen, esc(e instanceof Error ? e.message : String(e)));
+
+// ------------------------------------------------------------------ files
+/** id of the stored recording, null for the demo */
+let sourceId: string | null = null;
+/** only the latest of several loads counts */
+let loading = 0;
+
+function show(audio: Audio, name: string, selection?: Fragment): void {
+  app.load(audio, name, selection);
+  document.title = `${name} · ECHOLALIA`;
+}
+
+async function open(bytes: ArrayBuffer, name: string): Promise<void> {
+  const mine = ++loading;
+  say(`Listening to ${name}…`, 60);
+  try {
+    const s = await decodeSample(bytes, name, LIMITS);
+    if (mine !== loading) return;
+    show({ sampleRate: s.sampleRate, channels: s.channels.slice(0, 2) }, name.replace(/\.[^.]+$/, ''));
+    say(s.warnings[0] ?? (app.endings.length ? `${name}: found ${app.endings.length} place${app.endings.length === 1 ? '' : 's'} to repeat. Step through them with [ and ].` : `${name}: drag across the part to repeat.`), 10);
+    await keep(bytes, name, mine);
+  } catch (e) {
+    if (mine !== loading) return;
+    say(GREETING);
+    fail(e);
+  }
+}
+
+async function keep(bytes: ArrayBuffer, name: string, mine: number): Promise<void> {
+  sourceId = null;
+  try {
+    const id = await keepSource(bytes, name);
+    if (mine === loading) sourceId = id;
+  } catch {
+    if (mine === loading) say('This browser would not store the recording: it will not be here after a reload.', 10);
+  }
+  save();
+}
+
+function demo(): void {
+  loading++;
+  sourceId = null;
+  show(demoVoice(), DEMO_NAME);
+  save();
+}
+
+function chooseFile(): void {
+  const input = el('input');
+  input.type = 'file';
+  input.accept = 'audio/*,.wav,.aif,.aiff,.mp3,.m4a,.flac,.ogg,.opus,.webm';
+  input.addEventListener('change', () => {
+    const f = input.files?.[0];
+    if (f) void f.arrayBuffer().then((b) => open(b, f.name), fail);
+  });
+  input.click();
+}
+
+let saving: number | undefined;
+function save(): void {
+  window.clearTimeout(saving);
+  saving = window.setTimeout(saveNow, 300);
+}
+function saveNow(): void {
+  window.clearTimeout(saving);
+  if (app.source) saveSession({ source: sourceId, name: app.name, selection: app.selection, params: app.params, presetId: app.preset?.id ?? null });
+}
+window.addEventListener('pagehide', saveNow);
+
+// ------------------------------------------------------------------ recording
+let recorder: Recorder | null = null;
+let recordingAsked = false;
+
+async function record(): Promise<void> {
+  if (recorder) return stopRecording();
+  if (recordingAsked) return;
+  recordingAsked = true;
+  app.stop();
+  try {
+    recorder = await Recorder.start(stopRecording);
+    say('Recording. Press RECORD again to stop.', 600);
+  } catch (e) {
+    const denied = e instanceof DOMException && e.name === 'NotAllowedError';
+    fail(denied ? 'The browser was not allowed to use the microphone.' : e instanceof DOMException && e.name === 'NotFoundError' ? 'No microphone was found.' : e);
+  } finally {
+    recordingAsked = false;
+    updateToolbar();
+  }
+}
+function stopRecording(): void {
+  const r = recorder;
+  recorder = null;
+  updateToolbar();
+  const audio = r?.stop();
+  if (!audio) return;
+  const mine = ++loading;
+  const now = new Date();
+  const name = `Take ${now.toLocaleDateString('en-CA')} ${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}`;
+  show(audio, name);
+  say(`Recorded ${(audio.channels[0]!.length / audio.sampleRate).toFixed(1)} seconds.`);
+  void keep(encodeWav24(audio.channels, audio.sampleRate).buffer as ArrayBuffer, `${name}.wav`, mine);
+}
+
+// ------------------------------------------------------------------ export
+const exportChoice: { what: ExportWhat; bits: BitDepth } = { what: 'mix', bits: 24 };
+
+async function exportDialog(): Promise<void> {
+  if (!app.source) return;
+  const ok = await openDialog(
+    screen,
+    '<b>Export a WAV file</b>',
+    [
+      { label: 'Cancel', value: false },
+      { label: 'Export', value: true, isDefault: true },
+    ],
+    false,
+    (box) => {
+      const row = <K extends keyof typeof exportChoice>(key: K, name: string, options: [(typeof exportChoice)[K], string][]): void => {
+        const r = el('div', 'row', box);
+        el('div', 'lbl', r, undefined, name);
+        const all = options.map(([value, text]) => {
+          const b = new Button(r, [0, 0], text, {
+            onPress: () => {
+              exportChoice[key] = value;
+              all.forEach((o, i) => (o.on = options[i]![0] === value));
+            },
+          });
+          b.on = exportChoice[key] === value;
+          return b;
+        });
+      };
+      row('what', 'Sound', [
+        ['mix', 'EVERYTHING'],
+        ['cascade', 'REPETITIONS ONLY'],
+      ]);
+      row('bits', 'Quality', [
+        [16, '16 BIT'],
+        [24, '24 BIT'],
+      ]);
+      const note = el('div', '', box, undefined, 'At the sample rate of the recording. Both start where the recording starts, so REPETITIONS ONLY lines up on a track of its own.');
+      note.style.fontSize = '9px';
+    },
+  );
+  if (ok) await doExport();
+}
+
+async function doExport(): Promise<void> {
+  say('Exporting…', 60);
+  try {
+    const { what, bits } = exportChoice;
+    const { bytes, seconds } = await app.export(what, bits);
+    const name = fileName([slug(app.name) || 'recording', 'echolalia', slug(app.preset?.name ?? ''), what === 'cascade' ? 'repeats' : ''], 'wav');
+    const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
+    const a = el('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    say(`Exported ${name} (${seconds.toFixed(2)} s).`, 10);
+  } catch (e) {
+    say(GREETING);
+    fail(e);
+  }
+}
+
+// ------------------------------------------------------------------ WORD
+const word = new MWindow(screen, { title: 'WORD', x: 4, y: 19, w: 872, h: 150 });
+const wave = new WaveView(word.body, [5, 24, 860, 104], app, { zoomed: () => {} });
+const tool = (x: number, w: number, text: string, tip: string, onPress: () => void, cls = 'small'): Button => new Button(word.body, [x, 4, w, 16], text, { tip, cls, onPress });
+const ms = (frames: number): number => (frames / app.sampleRate) * 1000;
+const fromMs = (v: number): number => Math.round((v / 1000) * app.sampleRate);
+
+tool(5, 52, 'LOAD…', 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O', chooseFile);
+const recordButton = tool(60, 74, 'RECORD', 'Record from the microphone. Press again to stop. Key: R', () => void record(), 'small rec');
+tool(137, 42, 'DEMO', 'The built-in singer.', demo);
+tool(196, 18, '◀', 'The previous syllable ending. Key: [', () => step(-1));
+const endLabel = el('div', 'label', word.body, [218, 8], 'ENDINGS');
+endLabel.style.width = '40px';
+tool(256, 18, '▶', 'The next syllable ending. Key: ]', () => step(1));
+el('div', 'label', word.body, [290, 8], 'START');
+const startBox = new NumBox(word.body, [317, 4, 54, 16], { label: 'Fragment start', tip: 'Where the fragment starts, in milliseconds. Drag or type.', min: 0, max: LIMITS.maxSeconds * 1000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.start)), set: (v) => moveStart(fromMs(v)), format: (v) => `${v} ms` });
+el('div', 'label', word.body, [381, 8], 'LENGTH');
+const lengthBox = new NumBox(word.body, [413, 4, 54, 16], { label: 'Fragment length', tip: 'How long the fragment is, in milliseconds. Drag or type.', min: 10, max: 10_000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.end - app.selection.start)), set: (v) => app.select({ start: app.selection.start, end: app.selection.start + fromMs(v) }), format: (v) => `${v} ms` });
+const snapButton = tool(477, 40, 'SNAP', 'Cut at zero crossings, for cleaner edges.', () => {
+  wave.snap = !wave.snap;
+  updateToolbar();
+});
+const hear = tool(534, 78, 'HEAR IT', 'Play the fragment by itself. Key: A', () => audition());
+tool(746, 20, '−', 'Zoom out', () => wave.zoom(1 / 0.6));
+tool(765, 20, '+', 'Zoom in', () => wave.zoom(0.6));
+tool(788, 40, 'ZOOM', 'Zoom in on the fragment. Key: Z', () => wave.focusSelection());
+tool(827, 38, 'ALL', 'Show the whole recording. Shift + Z', () => wave.fit());
+const nameLabel = el('div', 'label', word.body, [622, 8], '');
+Object.assign(nameLabel.style, { width: '118px', overflow: 'hidden', textOverflow: 'ellipsis' });
+
+function moveStart(start: number): void {
+  const len = app.selection.end - app.selection.start;
+  const s = Math.max(0, Math.min(app.frames - len, start));
+  app.select({ start: s, end: s + len });
+}
+function step(dir: 1 | -1): void {
+  if (app.stepEnding(dir)) wave.reveal();
+  else say(app.endings.length ? 'That was the last one.' : 'No clear endings found in this one: drag across the part to repeat.');
+}
+function audition(): void {
+  if (app.live.playing && app.auditioning) app.stop();
+  else void app.audition();
+}
+
+// ------------------------------------------------------------------ the other windows
+const echoWin = new MWindow(screen, { title: 'ECHO', x: 4, y: 173, w: 640, h: 158 });
+const facts = el('div', 'facts', echoWin.el);
+const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
+const presets = new PresetsPanel(screen, [648, 173, 228, 158], app, (m) => say(m, 10));
+const time = new TimePanel(screen, [222, 335, 206, 131], app);
+const out = new OutPanel(screen, [648, 335, 228, 131], app, { exportDialog: () => void exportDialog() });
+const panels = [new PitchPanel(screen, [4, 335, 214, 131], app), time, new ShapePanel(screen, [432, 335, 212, 131], app), out];
+const colours = paletteWindow(screen, palettes, () => {
+  for (const v of [wave, echo, out]) v.repaint();
+});
+
+function updateToolbar(): void {
+  startBox.update();
+  lengthBox.update();
+  snapButton.on = wave.snap;
+  hear.on = app.live.playing && app.auditioning;
+  recordButton.on = !!recorder;
+  if (!recorder) recordButton.text = 'RECORD';
+  if (nameLabel.textContent !== app.name) {
+    nameLabel.textContent = app.name;
+    setTip(nameLabel, app.name);
+  }
+}
+
+app.onError = fail;
+app.onChange = (what: Change) => {
+  if (what === 'source') wave.loaded();
+  if (what === 'source' || what === 'params' || what === 'preset') {
+    for (const p of panels) p.update();
+    presets.update();
+  }
+  if (what === 'source' || what === 'selection' || what === 'transport') updateToolbar();
+  if (what === 'transport' || what === 'source') out.transport();
+  if (what !== 'rendered' && what !== 'transport') save();
+};
+
+// ------------------------------------------------------------------ menus
+interface Item {
+  label?: string;
+  key?: string;
+  action?: () => void;
+  checked?: boolean;
+  disabled?: boolean;
+}
+const SEP: Item = {};
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const cmd = mac ? '⌘' : 'Ctrl+';
+const MENUS: { title: string; items: () => Item[] }[] = [
+  { title: 'ECHOLALIA', items: () => [{ label: 'About ECHOLALIA…', action: about }, { label: 'Colours…', action: () => colours.toggle() }] },
+  {
+    title: 'File',
+    items: () => [
+      { label: 'Load a recording…', key: 'O', action: chooseFile },
+      { label: recorder ? 'Stop recording' : 'Record', key: 'R', action: () => void record() },
+      { label: 'Load the demo', action: demo },
+      SEP,
+      { label: 'Export WAV…', key: 'E', action: () => void exportDialog() },
+      { label: 'Save settings as a preset…', action: () => void presets.save() },
+    ],
+  },
+  {
+    title: 'Edit',
+    items: () => [
+      { label: 'Undo', key: `${cmd}Z`, action: undo, disabled: !app.canUndo },
+      { label: 'Redo', key: `${cmd}⇧Z`, action: redo, disabled: !app.canRedo },
+      SEP,
+      { label: 'Next ending', key: ']', action: () => step(1) },
+      { label: 'Previous ending', key: '[', action: () => step(-1) },
+      { label: 'Select everything', action: () => app.select({ start: 0, end: app.frames }) },
+    ],
+  },
+  {
+    title: 'Play',
+    items: () => [
+      { label: app.live.playing && !app.auditioning ? 'Stop' : 'Play', key: 'Space', action: () => app.toggle() },
+      { label: 'Hear the fragment', key: 'A', action: audition },
+      { label: 'Loop the cascade', key: 'L', checked: app.looping, action: () => app.setLooping(!app.looping) },
+      { label: 'Tap the tempo', key: 'T', action: () => time.tap() },
+    ],
+  },
+  { title: 'Help', items: () => [{ label: 'How to…', key: '?', action: help }, { label: 'Keys…', action: keys }, { label: 'Source code', action: () => window.open(REPO, '_blank', 'noopener') }] },
+];
+function undo(): void {
+  if (!app.undo()) say('Nothing to undo.');
+}
+function redo(): void {
+  if (!app.redo()) say('Nothing to redo.');
+}
+
+let openMenu: { el: HTMLDivElement; drop: HTMLDivElement } | null = null;
+function closeMenu(): void {
+  openMenu?.el.classList.remove('open');
+  openMenu?.drop.remove();
+  openMenu = null;
+}
+for (const [i, m] of MENUS.entries()) {
+  const me = el('div', 'menu' + (i ? '' : ' logo'), menubar, undefined, m.title);
+  const drop = (): void => {
+    closeMenu();
+    me.classList.add('open');
+    const d = el('div', 'dropdown', me);
+    d.setAttribute('role', 'menu');
+    d.addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const it of m.items()) {
+      if (!it.label) {
+        el('div', 'sep', d);
+        continue;
+      }
+      const row = el('div', `item${it.checked ? ' checked' : ''}${it.disabled ? ' disabled' : ''}`, d);
+      row.setAttribute('role', 'menuitem');
+      el('span', '', row, undefined, it.label);
+      if (it.key) el('span', 'key', row, undefined, it.key);
+      row.addEventListener('pointerup', (e) => {
+        e.stopPropagation();
+        if (it.disabled) return;
+        closeMenu();
+        it.action?.();
+      });
+    }
+    openMenu = { el: me, drop: d };
+  };
+  me.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (openMenu?.el === me) closeMenu();
+    else drop();
+  });
+  me.addEventListener('pointerenter', () => openMenu && openMenu.el !== me && drop());
+}
+const statusEl = el('div', 'status', menubar, undefined, GREETING);
+statusEl.setAttribute('role', 'status');
+window.addEventListener('pointerdown', () => closeMenu());
+installTooltips(screen, () => view.scale);
+
+function about(): void {
+  void alertDialog(
+    screen,
+    `<b>ECHOLALIA</b><br>Echolalia: saying again what was just said. Pick the end of a word and it sings on: falling, climbing, or whatever you draw.<br><br>Every repetition is made from the original fragment, never from the repetition before it. Your recording is never changed, and nothing leaves this browser.<br><br>From the Slop Factory. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>`,
+  );
+}
+function help(): void {
+  void openDialog(
+    screen,
+    `<b>How to</b><br>
+    1. LOAD, RECORD or drop in a recording. ECHOLALIA listens for held syllables and picks one.<br>
+    2. Not the right one? Step through them with ◀ ENDINGS ▶, or drag across the waveform. HEAR IT plays just that piece.<br>
+    3. Press Space. It loops while you work, and every change is heard at once.<br>
+    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br>
+    5. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
+    TAPE changes speed with pitch. STRETCH does not. For one voice or one instrument leave the method on AUTO.`,
+    [{ label: 'OK', value: true, isDefault: true }],
+    true,
+    undefined,
+    400,
+  );
+}
+function keys(): void {
+  const rows: [string, string][] = [
+    ['Space', 'Play, stop'],
+    ['A', 'Hear the fragment'],
+    ['[ and ]', 'Previous, next ending'],
+    ['L', 'Loop on, off'],
+    ['T', 'Tap the tempo'],
+    ['O, R, E', 'Load, record, export'],
+    ['Z, Shift+Z', 'Zoom to the fragment, to everything'],
+    [`${cmd}Z`, 'Undo (with Shift: redo)'],
+    ['Arrows', 'Move the fragment, a note or a value: whichever was clicked last'],
+  ];
+  void alertDialog(screen, `<b>Keys</b><table>${rows.map(([k, v]) => `<tr><td style="padding-right:12px;white-space:nowrap">${k}</td><td>${v}</td></tr>`).join('')}</table>`);
+}
+
+// ------------------------------------------------------------------ hands
+// one drag is one undo step; so is a run of wheel ticks or arrow presses
+window.addEventListener('pointerdown', () => app.beginGesture(), true);
+for (const event of ['pointerup', 'pointercancel']) window.addEventListener(event, () => setTimeout(() => app.endGesture(), 0), true);
+let settle: number | undefined;
+function coalesce(): void {
+  if (settle === undefined) app.beginGesture();
+  window.clearTimeout(settle);
+  settle = window.setTimeout(settled, 600);
+}
+function settled(): void {
+  if (settle === undefined) return;
+  window.clearTimeout(settle);
+  settle = undefined;
+  app.endGesture();
+}
+const HELD = '.range, .num, canvas';
+window.addEventListener('wheel', (e) => (e.target as HTMLElement).closest?.('.range, .num') && coalesce(), { capture: true, passive: true });
+window.addEventListener('keydown', (e) => /^Arrow/.test(e.key) && !typing.active && (e.target as HTMLElement).closest?.(HELD) && coalesce(), true);
+
+const KEYS: Record<string, () => void> = {
+  a: audition,
+  o: chooseFile,
+  r: () => void record(),
+  e: () => void exportDialog(),
+  l: () => app.setLooping(!app.looping),
+  t: () => time.tap(),
+  z: () => wave.focusSelection(),
+  Z: () => wave.fit(),
+  '[': () => step(-1),
+  ']': () => step(1),
+  '?': help,
+  Escape: closeMenu,
+};
+window.addEventListener('keydown', (e) => {
+  if (dialogOpen()) {
+    if (e.key === 'Escape') closeDialog();
+    return;
+  }
+  if (isTransportKey(e)) {
+    e.preventDefault();
+    if (!e.repeat) app.toggle();
+    return;
+  }
+  if (e.target instanceof HTMLInputElement || typing.active) return;
+  const k = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    if (k !== 'z' && k !== 'y') return;
+    e.preventDefault();
+    settled();
+    if (k === 'y' || e.shiftKey) redo();
+    else undo();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const act = KEYS[e.key] ?? KEYS[k];
+  if (!act) return;
+  e.preventDefault();
+  act();
+});
+
+// ------------------------------------------------------------------ drag and drop
+let depth = 0;
+window.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  depth++;
+  screen.classList.add('dropping');
+});
+window.addEventListener('dragleave', () => {
+  depth = Math.max(0, depth - 1);
+  if (!depth) screen.classList.remove('dropping');
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  depth = 0;
+  screen.classList.remove('dropping');
+  const f = e.dataTransfer?.files[0];
+  if (f) void f.arrayBuffer().then((b) => open(b, f.name), fail);
+});
+
+// ------------------------------------------------------------------ start
+async function restore(): Promise<void> {
+  const mine = ++loading;
+  app.preset = presets.find(saved ? saved.presetId : FACTORY_PRESETS[0]!.id);
+  if (saved?.source) {
+    try {
+      const kept = await storedSource(saved.source);
+      if (kept) {
+        const s = await decodeSample(kept.bytes, kept.name, LIMITS);
+        if (mine !== loading) return;
+        show({ sampleRate: s.sampleRate, channels: s.channels.slice(0, 2) }, saved.name, saved.selection);
+        sourceId = saved.source;
+        save();
+        return;
+      }
+    } catch {
+      /* fall through to the demo */
+    }
+    if (mine !== loading) return;
+    say('The last recording is no longer stored in this browser. Here is the demo.', 10);
+    demo();
+    return;
+  }
+  show(demoVoice(), DEMO_NAME, saved?.selection);
+}
+void restore();
+updateToolbar();
+out.transport();
+// the canvases draw text: draw again once the fonts are here (the loop below does)
+void Promise.all([document.fonts.load('10px Tiny5'), document.fonts.load('7px Silkscreen')]);
+
+function frame(): void {
+  wave.draw();
+  echo.draw();
+  out.draw();
+  if (recorder) recordButton.text = `STOP ${recorder.seconds.toFixed(1)}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+declare global {
+  interface Window {
+    /** for the browser tests, and for the curious */
+    echolalia: App;
+  }
+}
+window.echolalia = app;

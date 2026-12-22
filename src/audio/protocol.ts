@@ -1,0 +1,35 @@
+/** Messages between the page, the render worker and the playback worklet. */
+import type { EchoParams, Fragment, Loop, Plan, Program, Resolved } from '../engine';
+import type { BitDepth } from './wav';
+
+export type ExportWhat = 'mix' | 'cascade';
+
+export type ToWorker =
+  | { type: 'source'; channels: Float32Array[]; sampleRate: number }
+  | { type: 'render'; id: number; selection: Fragment; params: EchoParams }
+  | { type: 'export'; id: number; selection: Fragment; params: EchoParams; what: ExportWhat; bits: BitDepth };
+
+export interface RenderReply {
+  type: 'rendered';
+  id: number;
+  plan: Plan;
+  program: Program;
+  method: Resolved;
+  /** each repetition's outline (peaks, 0..1 of the fragment's own peak), then the fragment's */
+  shapes: Float32Array[];
+}
+export type FromWorker = RenderReply | { type: 'exported'; id: number; bytes: Uint8Array; seconds: number } | { type: 'failed'; id: number; message: string };
+
+export type ToPlayer =
+  | { type: 'source'; channels: Float32Array[] }
+  | { type: 'play'; program: Program; from: number; loop: Loop | null }
+  | { type: 'update'; program: Program; loop: Loop | null }
+  | { type: 'loop'; loop: Loop | null }
+  | { type: 'stop' };
+
+/** where playback is, about 60 times a second, and how loud */
+export interface FromPlayer {
+  position: number;
+  playing: boolean;
+  level: number;
+}

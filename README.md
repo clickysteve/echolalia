@@ -1,0 +1,92 @@
+# ECHOLALIA
+
+**Pick the end of a word and it sings on.** A melodic syllable repeater for the browser, from the
+Slop Factory.
+
+*Echolalia: saying again what was just said.*
+
+"Today" becomes "today-ay-ay-ay", each "ay" a step lower, or higher, or on whatever note you draw.
+Not a delay: every repetition has its own pitch, time, level and place, and each one is made from
+the original recording, never from the repetition before it. The tenth is as clean as the first.
+It works on voices, and on anything else you put in.
+
+![ECHOLALIA](docs/screenshot.png)
+
+## Use it
+
+1. **LOAD**, **RECORD**, or drop in a recording. (A built-in singer is there when you first open it.)
+   ECHOLALIA listens for held syllables and picks one.
+2. Not the right one? Step through the others with **◀ ENDINGS ▶**, or drag across the waveform.
+   Drag an edge to trim. **HEAR IT** plays just that piece.
+3. Press **Space**. It loops while you work, and you hear every change as you make it.
+4. Click through the **PRESETS**, then drag the shapes in **ECHO** up and down to write a melody.
+5. **EXPORT** a WAV: everything, or the repetitions alone, lined up with the original.
+
+Your recording is never changed, and nothing leaves your browser. The last recording, the settings
+and your own presets are still there when you come back.
+
+| Window | What it does |
+|---|---|
+| **WORD** | The recording and the fragment. The bars underneath are suggested endings; the ticks above are where repetitions land. |
+| **ECHO** | The cascade: time across, pitch up and down, left and right along the bottom. Paler is quieter. Drag to draw; Shift for tenths of a semitone; double-click to reset a note. |
+| **PRESETS** | Twelve different ideas, and yours. A preset does not change the tempo or the stretch method, which belong to the recording. |
+| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE or CUSTOM; step in semitones; scale. FLIP, DICE and ZERO work on a custom melody. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
+| **TIME** | How many, how far apart (note lengths at a tempo, or milliseconds), **RUSH** to speed up or slow down, and whether to count from the start of the fragment (keeps its rhythm) or its end. |
+| **SHAPE** | Decay, stereo spread, attack and release, overlapping or cut tails, reverse. |
+| **OUT LOUD** | Play, loop, export, and the mix. **UNDER** is what the original does meanwhile: GOES ON, DUCKS, STOPS, or WAITS (the song pauses for the cascade, then carries on). **CHARACTER** ages or crushes the repetitions only. LEVEL is for your ears and does not change the export. |
+
+Keys are listed under *Help ▸ Keys*. Any number can be dragged, typed or stepped with the arrows.
+
+## Run it
+
+You need [Node.js](https://nodejs.org/) 22.12 or newer.
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Then open <http://localhost:5214>. `npm run build` makes a static site in `dist/` that works at any
+address. Recording needs https or localhost.
+
+```bash
+npm test
+```
+
+```bash
+npm run test:e2e
+```
+
+The second builds the app and drives it in Chromium (`npx playwright install chromium` once, or set
+`CHROMIUM` to the path of one you have).
+
+If npm stops with `Cannot read properties of null (reading 'edgesOut')` when you add a package, that
+is a bug in npm 10: use `npx npm@11 install …`.
+
+## More
+
+- [docs/DSP.md](docs/DSP.md): how the repetitions are made, why those methods, and where they fail.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is arranged, what comes from Slop
+  Factory Core, and the way to live, MIDI and plugin versions.
+
+## Known limitations
+
+- One cascade at a time. For more, export and load the result.
+- STRETCH is cleanest within about an octave. Further is an effect, not a disguise. More in
+  [docs/DSP.md](docs/DSP.md#where-it-fails).
+- CHORD is the slow method: a long fragment with many different notes can take a few seconds the
+  first time. ECHO says WORKING IT OUT. Playback carries on with the old settings meanwhile.
+- Recordings up to 10 minutes and 250 MB; fragments from 10 ms to 10 seconds; the first two channels.
+- Compressed files (MP3, M4A, OGG) are decoded by the browser at 44.1 kHz. WAV and AIFF keep their
+  own sample rate, and so does the export.
+- The tempo is typed or tapped, not detected.
+- Tested in Chromium only. Drawn for a computer screen: it fits on a phone, but small.
+
+## Licence
+
+MIT. The interface parts (`src/ui`: windows, buttons, menus, dialogs, tooltips, styles) began as
+[The Breakery](https://github.com/clickysteve/the-breakery)'s. Fonts: Tiny5 and Silkscreen (SIL Open
+Font License).
