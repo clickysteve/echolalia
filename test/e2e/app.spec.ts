@@ -208,7 +208,7 @@ test('a reload brings back the recording, the settings and your preset', async (
   await expect(app.locator('.presetlist .row.sel')).toContainText('Nine <b>lives');
   const before = await state(app);
   // the recording is stored in the background
-  await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('echolalia.session')!).source)).not.toBeNull();
+  await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('echolalia.session') ?? 'null')?.source ?? null)).not.toBeNull();
   await app.reload();
   await ready(app);
   const after = await state(app);
@@ -227,7 +227,7 @@ test('records from the microphone', async ({ app }) => {
   const s = await state(app);
   expect(s.frames / s.sampleRate).toBeGreaterThan(1);
   expect(s.frames / s.sampleRate).toBeLessThan(3);
-  await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('echolalia.session')!).source)).not.toBeNull();
+  await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('echolalia.session') ?? 'null')?.source ?? null)).not.toBeNull();
 });
 
 test('says so when a file is not audio, and keeps what was there', async ({ app }) => {
