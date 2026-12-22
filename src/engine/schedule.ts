@@ -38,6 +38,8 @@ export interface DrySegment {
 export interface Plan {
   sampleRate: number;
   fragment: Fragment;
+  /** the note the fragment is on (MIDI, with cents as a fraction), or null when it has no clear one */
+  sung: number | null;
   reps: Repetition[];
   dry: DrySegment[];
   /** the original turned down while the cascade plays */
@@ -89,13 +91,13 @@ export function panAt(p: Pick<EchoParams, 'spread' | 'spreadShape'>, i: number, 
 
 const DUCK_GAIN = Math.pow(10, -12 / 20);
 
-export function planCascade(sourceFrames: number, sampleRate: number, selection: Fragment, p: EchoParams): Plan {
+export function planCascade(sourceFrames: number, sampleRate: number, selection: Fragment, p: EchoParams, sung: number | null = null): Plan {
   const fragment = clampFragment(selection, sourceFrames, sampleRate);
   const natural = fragment.end - fragment.start;
   const anchor = p.anchor === 'end' ? fragment.end : fragment.start;
   // rounded from exact times, so rounding never accumulates into drift
   const at = onsets(p, p.repeats).map((t) => anchor + Math.round(t * sampleRate));
-  const pitches = patternOffsets(p, p.repeats);
+  const pitches = patternOffsets(p, p.repeats, sung);
   const reps = pitches.map((semitones, i): Repetition => {
     const start = at[i]!;
     const full = p.mode === 'tape' ? Math.max(1, Math.round(natural / semitonesToRatio(semitones))) : natural;
@@ -129,7 +131,7 @@ export function planCascade(sourceFrames: number, sampleRate: number, selection:
     duck = { from: wetStart, to: resume, gain: p.original === 'cut' ? 0 : DUCK_GAIN, fade };
   }
   const lastDry = dry[dry.length - 1]!;
-  return { sampleRate, fragment, reps, dry, duck, wetStart, wetEnd, total: Math.max(lastDry.at + lastDry.length, wetEnd) };
+  return { sampleRate, fragment, sung, reps, dry, duck, wetStart, wetEnd, total: Math.max(lastDry.at + lastDry.length, wetEnd) };
 }
 
 /** The source frame sounding (dry) at an output frame, or null while the original is paused. */

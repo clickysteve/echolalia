@@ -4,7 +4,7 @@
  * across it to draw the melody.
  */
 import type { App } from '../app/app';
-import { MAX_SEMITONES } from '../engine';
+import { MAX_SEMITONES, noteName } from '../engine';
 import { Surface, type Tone } from './canvas';
 import { localPoint, setTip, trackDrag } from './dom';
 
@@ -187,7 +187,10 @@ export class EchoView {
       g.fillStyle = s.color(now ? 'activity' : 'echo');
       g.fillRect(x0, cy - 12, lit ? 2 : 1, 25);
       if (!crowded || lit) {
-        const text = semitoneText(rep.semitones);
+        // the note itself where it is known; the distance too, for the one in hand
+        const st = semitoneText(rep.semitones);
+        const name = plan.sung === null ? '' : noteName(Math.round(plan.sung) + rep.semitones, app.params.key);
+        const text = name && lit ? `${name} ${st}` : name || st;
         s.g.font = '10px Tiny5, sans-serif';
         const tw = Math.ceil(s.g.measureText(text).width);
         const ty = cy - 14 < 9 ? cy + 22 : cy - 14;

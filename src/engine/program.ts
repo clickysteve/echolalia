@@ -4,7 +4,7 @@
  * AudioWorklet) and export call the same function, so what you export is what you heard.
  */
 import type { EchoParams } from './params';
-import { planCascade, type Fragment, type Plan } from './schedule';
+import { clampFragment, planCascade, type Fragment, type Plan } from './schedule';
 import { FragmentVoices, mixRepetition, type Audio, type Resolved } from './voice';
 
 export interface Program {
@@ -35,9 +35,9 @@ export interface Rendered {
 }
 
 export function renderCascade(source: Audio, selection: Fragment, p: EchoParams, voices?: FragmentVoices, process?: WetProcessor): Rendered {
-  const plan = planCascade(source.channels[0]!.length, source.sampleRate, selection, p);
-  const f = plan.fragment;
+  const f = clampFragment(selection, source.channels[0]!.length, source.sampleRate);
   const v = voices && voices.fragment.start === f.start && voices.fragment.end === f.end ? voices : new FragmentVoices(source, f);
+  const plan = planCascade(source.channels[0]!.length, source.sampleRate, f, p, v.sung);
   let wet: [Float32Array, Float32Array] = [new Float32Array(plan.wetEnd - plan.wetStart), new Float32Array(plan.wetEnd - plan.wetStart)];
   for (const rep of plan.reps) mixRepetition(rep, v.pitched(rep.semitones, rep.reversed, p), p, source.sampleRate, wet[0], wet[1], plan.wetStart);
   if (process && p.character !== 'clean') wet = process(wet, source.sampleRate, p.character);

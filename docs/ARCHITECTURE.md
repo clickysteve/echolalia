@@ -19,7 +19,8 @@ EchoParams ─► planCascade ─► Plan ─► FragmentVoices ─► renderCas
 ```
 
 - **`EchoParams`** (`engine/params.ts`): every setting, flat and serialisable, with a table of ranges.
-  `repairParams` makes a valid set out of anything, so old or damaged presets still load.
+  `repairParams` makes a valid set out of anything, so old or damaged presets still load. Saved
+  settings carry a version (`app/session.ts`); `migrateMelody` keeps the melodies of the first one.
 - **`Plan`** (`engine/schedule.ts`): when, how long, what pitch, how loud, where. Only arithmetic. The
   ECHO window draws it.
 - **`FragmentVoices`** (`engine/voice.ts`): one fragment at any pitch, cached. Changing the decay does

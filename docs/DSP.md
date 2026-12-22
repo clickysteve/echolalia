@@ -68,9 +68,18 @@ change of speed.
 ## Time
 
 Onsets are computed exactly and rounded to frames at the end, so nothing drifts. RUSH shortens each
-gap by a percentage. Generated notes are snapped to a scale built on the pitch of the fragment, the
-nearest note winning and ties going away from the fragment, so a sequence keeps moving. ECHOLALIA
-does not know the key of the song: the scale is relative to the note that was sung.
+gap by a percentage.
+
+## Notes
+
+DOWN, UP and ALTERNATE walk through the notes of the scale, STEP notes at a time (semitones when
+there is no scale). A walk that reaches two octaves turns round.
+
+The note of the fragment is the median of the pitch track that VOICE uses, so a scoop or a vibrato
+does not move it. With a KEY, the scale is the key's, and the walk starts from wherever that note is
+in it, even outside it. Without one, or when less than 70% of the fragment has a clear pitch, the
+scale is built on the fragment itself. Intervals are exact either way: a note sung 20 cents flat gives
+a cascade 20 cents flat, in tune with the singer. ECHO names the nearest notes.
 
 ## What the tests hold it to
 

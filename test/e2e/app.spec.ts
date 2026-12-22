@@ -184,6 +184,54 @@ test('dragging in ECHO writes a melody', async ({ app }) => {
   expect((await state(app)).params.pattern).toBe('down');
 });
 
+test('a key keeps the cascade in it, through presets and a melody out of it', async ({ app }) => {
+  const heard = async () => {
+    await ready(app);
+    const { plan } = await state(app);
+    return plan!.reps.map((r) => (Math.round(plan!.sung!) + r.semitones) % 12);
+  };
+  const outside = async () => (await heard()).filter((n) => ![9, 11, 1, 2, 4, 6, 8].includes(n)).length;
+  await expect(app.getByText('SUNG: C#4')).toBeVisible();
+  expect(await outside()).toBeGreaterThan(0);
+  await app.getByLabel('Key of the song').click();
+  await app.getByRole('option', { name: 'A MAJOR', exact: true }).click();
+  expect(await outside()).toBe(0);
+  // a preset in a minor scale does not leave the key
+  await app.locator('.presetlist .row', { hasText: 'Undertow' }).click();
+  expect((await state(app)).params.key).toBe('A');
+  expect(await outside()).toBe(0);
+  // a drawn one does, until told
+  await app.locator('.presetlist .row', { hasText: 'Stacked Choir' }).click();
+  expect(await outside()).toBeGreaterThan(0);
+  await button(app, 'IN KEY').click();
+  expect(await outside()).toBe(0);
+  await app.reload();
+  await ready(app);
+  expect((await state(app)).params.key).toBe('A');
+  expect(await outside()).toBe(0);
+});
+
+test('settings saved by the first version sound the same', async ({ app }) => {
+  const old = await app.evaluate(() => {
+    const { key: _, ...params } = window.echolalia.params;
+    return { ...params, interval: 2, scale: 'major', pattern: 'down' };
+  });
+  await app.addInitScript((params) => {
+    localStorage.setItem('echolalia.session', JSON.stringify({ source: null, name: 'x', selection: { start: 118000, end: 129000 }, params, presetId: null }));
+    localStorage.setItem('echolalia.presets', JSON.stringify([{ id: 'user-1', name: 'Mine', params }]));
+  }, old);
+  await app.reload();
+  await ready(app);
+  const melody = async () => (await state(app)).plan!.reps.map((r) => r.semitones);
+  expect(await melody()).toEqual([-3, -5, -7, -8, -10, -12]);
+  await app.locator('.presetlist .row', { hasText: 'Today' }).click();
+  await ready(app);
+  expect(await melody()).toEqual([-1, -3, -5, -7, -8, -10]);
+  await app.locator('.presetlist .row', { hasText: 'Mine' }).click();
+  await ready(app);
+  expect(await melody()).toEqual([-3, -5, -7, -8, -10, -12]);
+});
+
 test('every factory preset renders and sounds', async ({ app }) => {
   for (const p of FACTORY_PRESETS) {
     await app.locator('.presetlist .row', { hasText: p.name }).click();

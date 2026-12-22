@@ -25,7 +25,7 @@ export const DIVISIONS = {
 } as const;
 export type Division = keyof typeof DIVISIONS;
 
-/** Scales the generated patterns can be snapped to (semitones above the fragment's own pitch). */
+/** Scales the generated patterns can walk through, in semitones above the tonic. */
 export const SCALES = {
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -35,10 +35,19 @@ export const SCALES = {
 } as const;
 export type Scale = keyof typeof SCALES;
 
+/** The song's key, or `sung`: not known, so the note of the fragment itself is the tonic. */
+export const KEYS = [
+  'sung',
+  ...(['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const),
+  ...(['Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm'] as const),
+] as const;
+export type Key = (typeof KEYS)[number];
+
 const ENUMS = {
   /** what the first gap is measured from: the fragment's start (keeps the rhythm) or its end */
   anchor: ['start', 'end'],
   pattern: ['down', 'up', 'alternate', 'custom'],
+  key: KEYS,
   mode: ['tape', 'stretch'],
   /** STRETCH algorithm; auto = voice when the fragment has a clear single pitch, else chord */
   method: ['auto', 'voice', 'chord', 'grain'],
@@ -62,9 +71,11 @@ export interface EchoParams {
   rush: number;
   anchor: Enum<'anchor'>;
   pattern: Enum<'pattern'>;
-  /** semitones between steps */
+  /** from one step to the next: notes of the scale, or semitones when the scale is chromatic */
   interval: number;
   scale: Scale;
+  /** belongs to the recording, like the tempo: when set, it decides between major and minor */
+  key: Key;
   /** MAX_REPEATS semitone offsets, used when pattern is custom */
   custom: number[];
   mode: Enum<'mode'>;
@@ -100,7 +111,7 @@ export const NUMERIC = {
   bpm: { min: 30, max: 300, def: 120, unit: 'BPM' },
   ms: { min: 20, max: 2000, def: 250, unit: 'ms' },
   rush: { min: -40, max: 40, def: 0, unit: '%' },
-  interval: { min: 0, max: 12, def: 2, unit: 'st' },
+  interval: { min: 0, max: 12, def: 1, unit: '' },
   formant: { min: 0, max: 100, def: 60, unit: '%' },
   decay: { min: 0, max: 60, def: 14, unit: '%' },
   spread: { min: 0, max: 100, def: 40, unit: '%' },
@@ -119,8 +130,9 @@ export const DEFAULT_PARAMS: EchoParams = {
   rush: 0,
   anchor: 'start',
   pattern: 'down',
-  interval: 2,
+  interval: 1,
   scale: 'major',
+  key: 'sung',
   custom: new Array<number>(MAX_REPEATS).fill(0),
   mode: 'stretch',
   method: 'auto',

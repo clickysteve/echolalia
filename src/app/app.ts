@@ -75,6 +75,10 @@ export class App {
   get sampleRate(): number {
     return this.source?.sampleRate ?? 44100;
   }
+  /** The note of the fragment (MIDI), once it is known and if it has one. */
+  get sung(): number | null {
+    return this.rendered?.plan.sung ?? null;
+  }
   get frames(): number {
     return this.source?.channels[0]!.length ?? 0;
   }
@@ -168,7 +172,7 @@ export class App {
 
   /** Change one repetition's pitch: the pattern becomes CUSTOM, starting from what it was. */
   setPitch(index: number, semitones: number): void {
-    const custom = this.params.pattern === 'custom' ? [...this.params.custom] : toCustom(this.params);
+    const custom = this.params.pattern === 'custom' ? [...this.params.custom] : toCustom(this.params, this.sung);
     custom[index] = semitones;
     this.set({ pattern: 'custom', custom });
   }

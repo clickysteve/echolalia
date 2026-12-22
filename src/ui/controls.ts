@@ -1,8 +1,8 @@
 /** The four windows of controls under the picture: PITCH, TIME, SHAPE and OUT LOUD. */
 import type { App } from '../app/app';
 import { CHARACTERS } from '../audio/character';
-import { clamp, DIVISIONS, MAX_REPEATS, NUMERIC, SCALES, snapToScale, toCustom, type EchoParams, type NumericId, type NumericParam } from '../engine';
-import { label } from './dom';
+import { clamp, DIVISIONS, isMinor, KEYS, MAX_REPEATS, noteName, NUMERIC, SCALES, scaleNotes, scaleOf, snapToNotes, toCustom, type EchoParams, type NumericId, type NumericParam } from '../engine';
+import { label, setTip } from './dom';
 import { GemSelect } from './gemSelect';
 import { Mouth } from './mouth';
 import { Button, MWindow, NumBox, RangeBar } from './widgets';
@@ -78,6 +78,13 @@ class Panel {
 
 const SCALE_NAMES: Record<keyof typeof SCALES, string> = { chromatic: 'EXACT SEMITONES', major: 'MAJOR SCALE', minor: 'MINOR SCALE', majorPentatonic: 'MAJOR PENTATONIC', minorPentatonic: 'MINOR PENTATONIC' };
 
+const keyName = (key: EchoParams['key']): string => (key === 'sung' ? 'NOT SET' : `${key.replace('m', '')} ${isMinor(key) ? 'MINOR' : 'MAJOR'}`);
+/** With a key set, the key says major or minor: only the choice of how many notes is left. */
+const scaleOptions = (key: EchoParams['key']): { value: string; label: string }[] =>
+  (Object.entries(SCALE_NAMES) as [keyof typeof SCALES, string][])
+    .filter(([value]) => scaleOf({ scale: value, key }) === value)
+    .map(([value, text]) => ({ value, label: key === 'sung' || value === 'chromatic' ? text : `${keyName(key)}${value.endsWith('Pentatonic') ? ' PENTATONIC' : ''}` }));
+
 export class PitchPanel extends Panel {
   constructor(screen: HTMLElement, rect: Rect, app: App) {
     super(new MWindow(screen, { title: 'PITCH', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
@@ -98,41 +105,55 @@ export class PitchPanel extends Panel {
       ['custom', 'CUSTOM', 'Your own melody: draw it in ECHO above. Starts from the pattern you were on.'],
     ]);
     const step = this.label(5, 49, 'STEP');
-    const interval = this.number('interval', [32, 46, 30, 15], 'Step in semitones', 'Semitones from each repetition to the next. Drag up or down, or click and type.', 8);
-    const scale = this.select('scale', [66, 46, 142, 15], 'Scale', 'Keeps generated notes in a scale built on the pitch of the fragment. EXACT SEMITONES: no correction.', Object.entries(SCALE_NAMES).map(([value, l]) => ({ value, label: l })));
+    const interval = this.number('interval', [32, 46, 30, 15], 'Step', 'How far from each repetition to the next: in notes of the scale, or in semitones with EXACT SEMITONES. Drag up or down, or click and type. A run that gets two octaves away turns round.', 8);
+    const scale = this.select('scale', [66, 46, 142, 15], 'Scale', 'The notes that DOWN, UP, ALTERNATE and DICE walk through. Without a KEY the scale is built on the note of the fragment. EXACT SEMITONES: no scale.', scaleOptions('sung'));
+    const inKey = this.button([158, 46, 50, 15], 'IN KEY', 'Move every note that is outside the key to the nearest one inside it. Without a KEY: the scale last chosen, on the note of the fragment.', () => this.edit((c) => c.map((v) => snapToNotes(v, this.notes()))));
     const tools = [
-      this.button([5, 46, 67, 15], 'FLIP', 'Turn the melody upside down.', () => this.edit((c) => c.map((v) => -v || 0))),
-      this.button([73, 46, 67, 15], 'DICE', 'A random melody from the scale last chosen.', () => this.dice()),
-      this.button([141, 46, 67, 15], 'ZERO', 'Every repetition back to the original pitch.', () => this.edit((c) => c.map(() => 0))),
+      this.button([5, 46, 51, 15], 'FLIP', 'Turn the melody upside down.', () => this.edit((c) => c.map((v) => -v || 0))),
+      this.button([56, 46, 51, 15], 'DICE', 'A random melody from the scale last chosen.', () => this.dice()),
+      this.button([107, 46, 51, 15], 'ZERO', 'Every repetition back to the original pitch.', () => this.edit((c) => c.map(() => 0))),
+      inKey,
     ];
     const mouth = this.label(5, 70, 'MOUTH');
     const formant = this.bar('formant', [40, 67, 168, 14], 'Mouth size held', 'STRETCH only. 100%: the same mouth sings every note. 0%: the mouth shrinks for high notes and grows for low ones, like tape without the change of speed.', { format: (v) => (v === 100 ? 'STAYS THE SAME' : v === 0 ? 'MOVES WITH PITCH' : `${v}% HELD`) });
-    const note = this.label(5, 91, '');
-    note.classList.add('tiny');
+    this.label(5, 91, 'KEY');
+    this.select('key', [40, 88, 84, 15], 'Key of the song', 'The key of the song, so that the cascade stays in it whichever note was sung. It belongs to the recording: presets do not change it. NOT SET: the fragment counts as the first note of the scale.', KEYS.map((value) => ({ value, label: keyName(value) })));
+    const note = this.label(129, 91, '');
+    note.style.width = '80px';
     this.updates.push(() => {
-      const { mode, pattern, method: m } = app.params;
+      const { mode, pattern, method: m, key } = app.params;
       const custom = pattern === 'custom';
       for (const e of [step, interval.el, scale.el]) e.classList.toggle('hidden', custom);
       for (const t of tools) t.el.classList.toggle('hidden', !custom);
       method.el.classList.toggle('off', mode === 'tape');
       for (const e of [mouth, formant.el]) e.classList.toggle('off', mode === 'tape' || m === 'grain');
-      note.textContent = custom ? 'DRAW THE NOTES IN ECHO, ABOVE' : 'DRAG IN ECHO TO CHANGE ANY NOTE';
+      scale.setOptions(scaleOptions(key));
+      scale.value = scaleOf(app.params);
+      inKey.disabled = !this.notes();
+      note.textContent = !app.rendered ? '' : app.sung === null ? 'NO CLEAR NOTE' : `SUNG: ${noteName(Math.round(app.sung), key)}`;
+      setTip(note, app.rendered && app.sung === null ? 'The fragment has no single clear pitch, so KEY cannot place it: the scale is built on the fragment itself.' : 'The note the fragment is on.');
     });
   }
 
+  /** The notes to keep to, or null for all of them. A key means its whole scale, even after EXACT SEMITONES. */
+  private notes(): number[] | null {
+    const { params, sung } = this.app;
+    if (params.key !== 'sung' && sung === null) return null;
+    return scaleNotes(params.key !== 'sung' && params.scale === 'chromatic' ? { ...params, scale: 'major' } : params, sung);
+  }
   private edit(f: (custom: number[]) => number[]): void {
-    this.app.set({ pattern: 'custom', custom: f(toCustom(this.app.params)) });
+    this.app.set({ pattern: 'custom', custom: f(toCustom(this.app.params, this.app.sung)) });
   }
   /** Small steps mostly, a leap now and then, and never the same note twice running. */
   private dice(): void {
-    const { scale } = this.app.params;
+    const notes = scaleNotes(this.app.params, this.app.sung);
     let at = 0;
     this.edit((c) =>
       c.map(() => {
         const before = at;
         while (at === before) {
           const reach = Math.random() < 0.25 ? 9 : 4;
-          at = snapToScale(clamp(before + Math.round((Math.random() * 2 - 1) * reach), -12, 12), scale);
+          at = snapToNotes(clamp(before + Math.round((Math.random() * 2 - 1) * reach), -12, 12), notes);
         }
         return at;
       }),

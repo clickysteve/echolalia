@@ -30,9 +30,9 @@ and your own presets are still there when you come back.
 | Window | What it does |
 |---|---|
 | **WORD** | The recording and the fragment. The bars underneath are suggested endings; the ticks above are where repetitions land. |
-| **ECHO** | The cascade: time across, pitch up and down, left and right along the bottom. Paler is quieter. Drag to draw; Shift for tenths of a semitone; double-click to reset a note. |
-| **PRESETS** | Twelve different ideas, and yours. A preset does not change the tempo or the stretch method, which belong to the recording. |
-| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE or CUSTOM; step in semitones; scale. FLIP, DICE and ZERO work on a custom melody. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
+| **ECHO** | The cascade: time across, pitch up and down, with the name of each note, left and right along the bottom. Paler is quieter. Drag to draw; Shift for tenths of a semitone; double-click to reset a note. |
+| **PRESETS** | Twelve different ideas, and yours. A preset does not change the tempo, the key or the stretch method, which belong to the recording. |
+| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE (further out each time) or CUSTOM; how many notes of the scale each step is; scale. FLIP, DICE, ZERO and IN KEY work on a custom melody. **KEY** is the key of the song: set it and the scale stays in it, whichever note was sung. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
 | **TIME** | How many, how far apart (note lengths at a tempo, or milliseconds), **RUSH** to speed up or slow down, and whether to count from the start of the fragment (keeps its rhythm) or its end. |
 | **SHAPE** | Decay, stereo spread, attack and release, overlapping or cut tails, reverse. |
 | **OUT LOUD** | Play, loop, export, and the mix. **UNDER** is what the original does meanwhile: GOES ON, DUCKS, STOPS, or WAITS (the song pauses for the cascade, then carries on). **CHARACTER** ages or crushes the repetitions only. LEVEL is for your ears and does not change the export. |
@@ -85,7 +85,10 @@ is a bug in npm 10: use `npx npm@11 install …`.
 - Recordings up to 10 minutes and 250 MB; fragments from 10 ms to 10 seconds; the first two channels.
 - Compressed files (MP3, M4A, OGG) are decoded by the browser at 44.1 kHz. WAV and AIFF keep their
   own sample rate, and so does the export.
-- The tempo is typed or tapped, not detected.
+- The tempo is typed or tapped, and the key is chosen: neither is detected.
+- KEY needs a fragment with one clear note. On a chord or a noise the scale is built on the fragment itself.
+- Drawn melodies, and the presets that are one (Stacked Choir, See-saw, Yodel, Faulty Doll), are kept as
+  drawn. IN KEY moves them into the key.
 - Tested in Chromium only. Drawn for a computer screen: it fits on a phone, but small.
 
 ## Licence

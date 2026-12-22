@@ -304,6 +304,8 @@ app.onChange = (what: Change) => {
     for (const p of panels) p.update();
     presets.update();
   }
+  // the sung note is known once it is rendered
+  if (what === 'rendered') panels[0]!.update();
   if (what === 'source' || what === 'selection' || what === 'transport') updateToolbar();
   if (what === 'transport' || what === 'source') out.transport();
   if (what !== 'rendered' && what !== 'transport') save();
@@ -421,6 +423,7 @@ function help(): void {
     3. Press Space. It loops while you work, and every change is heard at once.<br>
     4. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br>
     5. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
+    Set KEY to the key of the song and the scales stay in it, whichever note was sung.<br>
     TAPE changes speed with pitch. STRETCH does not. For one voice or one instrument leave the method on AUTO.`,
     [{ label: 'OK', value: true, isDefault: true }],
     true,
