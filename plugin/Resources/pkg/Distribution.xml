@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Echolalia @VERSION@</title>
+    <organization>com.amfas</organization>
+
+    <!-- System-wide install; requires admin password (standard for audio plugins). -->
+    <domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+
+    <!-- One screen of choices, all ticked by default. -->
+    <options customize="allow" require-scripts="false" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
+
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="12.0"/>
+        </allowed-os-versions>
+    </volume-check>
+
+    <welcome file="welcome.txt" mime-type="text/plain"/>
+
+    <choices-outline>
+        <line choice="echolalia.au"/>
+        <line choice="echolalia.vst3"/>
+        <line choice="echolalia.clap"/>
+    </choices-outline>
+
+    <choice id="echolalia.au"
+            title="Echolalia (AU)"
+            description="For Logic Pro and GarageBand. Installs to /Library/Audio/Plug-Ins/Components."
+            start_selected="true">
+        <pkg-ref id="com.amfas.echolalia.au"/>
+    </choice>
+
+    <choice id="echolalia.vst3"
+            title="Echolalia (VST3)"
+            description="For Ableton Live, Bitwig, Cubase, Reaper and others. Installs to /Library/Audio/Plug-Ins/VST3."
+            start_selected="true">
+        <pkg-ref id="com.amfas.echolalia.vst3"/>
+    </choice>
+
+    <choice id="echolalia.clap"
+            title="Echolalia (CLAP)"
+            description="For Bitwig, Reaper and others. Installs to /Library/Audio/Plug-Ins/CLAP."
+            start_selected="true">
+        <pkg-ref id="com.amfas.echolalia.clap"/>
+    </choice>
+
+    <pkg-ref id="com.amfas.echolalia.au">Echolalia_AU.pkg</pkg-ref>
+    <pkg-ref id="com.amfas.echolalia.vst3">Echolalia_VST3.pkg</pkg-ref>
+    <pkg-ref id="com.amfas.echolalia.clap">Echolalia_CLAP.pkg</pkg-ref>
+</installer-gui-script>

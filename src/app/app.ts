@@ -3,9 +3,8 @@
  * The interface calls the methods and redraws on `onChange`.
  */
 import { applyPreset, clampFragment, findEndings, fragmentProgram, repairParams, sourceToOutput, toCustom, type Audio, type EchoParams, type Fragment, type Loop } from '../engine';
-import { LivePlayer } from '../audio/live';
 import type { ExportWhat, RenderReply } from '../audio/protocol';
-import { Renderer } from '../audio/renderer';
+import type { PlaybackSide, RenderSide, Sides } from '../audio/sides';
 import type { BitDepth } from '../audio/wav';
 
 export type Change = 'source' | 'selection' | 'params' | 'rendered' | 'transport' | 'preset';
@@ -39,13 +38,13 @@ export class App {
   /** source frame PLAY starts from when not looping */
   cursor = 0;
   rendered: RenderReply | null = null;
-  readonly live: LivePlayer;
+  readonly live: PlaybackSide;
   /** the selection is being played by itself */
   auditioning = false;
   onChange: (what: Change) => void = () => {};
   onError: (message: string) => void = () => {};
 
-  private readonly renderer: Renderer;
+  private readonly renderer: RenderSide;
   private undos: Snapshot[] = [];
   private redos: Snapshot[] = [];
   private gesture = 0;
@@ -53,13 +52,18 @@ export class App {
   /** play as soon as the first render arrives */
   private playWhenReady = false;
 
-  constructor(params: EchoParams) {
-    this.params = params;
-    this.live = new LivePlayer(() => {
-      if (!this.live.playing) this.auditioning = false;
-      this.onChange('transport');
-    });
-    this.renderer = new Renderer(
+  /** `waits`: whether the recording can pause for the cascade (not on a running track). */
+  constructor(
+    params: EchoParams,
+    sides: Sides,
+    private readonly waits = true,
+  ) {
+    this.params = this.allowed(params);
+    const { live, renderer } = sides(
+      () => {
+        if (!this.live.playing) this.auditioning = false;
+        this.onChange('transport');
+      },
       (r) => {
         this.rendered = r;
         if (this.playWhenReady) {
@@ -70,6 +74,12 @@ export class App {
       },
       (m) => this.onError(m),
     );
+    this.live = live;
+    this.renderer = renderer;
+  }
+
+  private allowed(p: EchoParams): EchoParams {
+    return this.waits || p.original !== 'insert' ? p : { ...p, original: 'cut' };
   }
 
   get sampleRate(): number {
@@ -162,11 +172,17 @@ export class App {
   }
 
   set(patch: Partial<EchoParams>): void {
-    const next = repairParams({ ...this.params, ...patch }, this.params);
+    const next = this.allowed(repairParams({ ...this.params, ...patch }, this.params));
     if (JSON.stringify(next) === JSON.stringify(this.params)) return;
     this.mark();
     this.params = next;
     this.render();
+    this.onChange('params');
+  }
+
+  /** Settings that somebody else changed (the host's automation): not an edit, so nothing to undo. */
+  adopt(params: EchoParams): void {
+    this.params = params;
     this.onChange('params');
   }
 
@@ -179,7 +195,7 @@ export class App {
 
   usePreset(p: PresetRef): void {
     this.mark();
-    this.params = applyPreset(this.params, p);
+    this.params = this.allowed(applyPreset(this.params, p));
     this.preset = p;
     this.render();
     this.onChange('params');

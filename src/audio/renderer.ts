@@ -6,9 +6,10 @@ import type { EchoParams, Fragment } from '../engine';
 import { engineBytes } from '../engine/bytes';
 import type { Audio } from '../engine/voice';
 import type { ExportWhat, FromWorker, RenderReply, ToWorker } from './protocol';
+import type { RenderSide } from './sides';
 import type { BitDepth } from './wav';
 
-export class Renderer {
+export class Renderer implements RenderSide {
   private worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' });
   private seq = 0;
   /** results of requests made before the current source are dropped */

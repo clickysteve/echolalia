@@ -6,7 +6,7 @@ filters and windows see no artificial edge. No repetition is ever made from anot
 ## TAPE
 
 Resampling. Pitch and length change together: 12 semitones up is half as long. The interpolator
-(`dsp/sinc.ts`) is a Kaiser-windowed sinc. When reading faster than normal its cutoff drops to the
+(`engine/src/sinc.cpp`) is a Kaiser-windowed sinc. When reading faster than normal its cutoff drops to the
 new Nyquist frequency, so pitching up does not alias.
 
 ## STRETCH
@@ -29,7 +29,7 @@ pulse, and lays them down closer together or further apart. Each cycle is the si
 is no phase smearing and no metallic ring, the usual faults of a phase vocoder on a solo voice. The
 fragments here are short, held and pitched, which is where PSOLA is strongest.
 
-It depends on knowing the pitch. `dsp/period.ts` uses YIN on a decimated mono copy, with two
+It depends on knowing the pitch. `engine/src/period.cpp` uses YIN on a decimated mono copy, with two
 additions: the shortest lag that is nearly the best (against octave errors), and a check that a very
 low pitch has energy in its first two harmonics. A chord shares a common period two octaves down
 that nobody is singing, and without the check AUTO took chords for voices.

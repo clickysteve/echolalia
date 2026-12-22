@@ -164,7 +164,13 @@ export class PitchPanel extends Panel {
 
 export class TimePanel extends Panel {
   private taps: number[] = [];
-  constructor(screen: HTMLElement, rect: Rect, app: App) {
+  /** `hostTempo`: whether somebody else sets the tempo (the host of the plugin). */
+  constructor(
+    screen: HTMLElement,
+    rect: Rect,
+    app: App,
+    private readonly hostTempo = (): boolean => false,
+  ) {
     super(new MWindow(screen, { title: 'TIME', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.label(5, 9, 'REPEATS');
     this.number('repeats', [48, 5, 34, 15], 'Repeats', `How many repetitions, 1 to ${MAX_REPEATS}. Drag up or down, or click and type.`, 6);
@@ -176,6 +182,7 @@ export class TimePanel extends Panel {
     const bpm = this.number('bpm', [48, 26, 34, 15], 'Tempo', 'Beats per minute. Drag, type, or tap it in.', 3);
     const tap = this.button([85, 26, 34, 15], 'TAP', 'Tap four or more times in time with the recording. Key: T', () => this.tap());
     const division = this.select('division', [132, 26, 68, 15], 'Note length', 'The time from one repetition to the next. T: triplet. A dot: half as long again.', Object.keys(DIVISIONS).map((value) => ({ value, label: value.replace('T', ' TRIPLET').replace('.', ' DOTTED') })));
+    const theirs = this.label(86, 30, 'HOST');
     const msLabel = this.label(5, 30, 'EVERY');
     const ms = this.bar('ms', [48, 26, 152, 15], 'Spacing', 'The time from one repetition to the next.', { log: true });
     this.label(5, 51, 'RUSH');
@@ -191,7 +198,11 @@ export class TimePanel extends Panel {
       const on = app.params.sync;
       sync!.on = on;
       free!.on = !on;
-      for (const e of [bpmLabel, bpm.el, tap.el, division.el]) e.classList.toggle('hidden', !on);
+      const host = hostTempo();
+      for (const e of [bpmLabel, bpm.el, division.el]) e.classList.toggle('hidden', !on);
+      tap.el.classList.toggle('hidden', !on || host);
+      theirs.classList.toggle('hidden', !on || !host);
+      bpm.el.classList.toggle('off', host);
       for (const e of [msLabel, ms.el]) e.classList.toggle('hidden', on);
       const step = on ? (60000 / app.params.bpm) * DIVISIONS[app.params.division] : app.params.ms;
       note.textContent = on ? `= ${Math.round(step)} MS` : `= ${Math.round(60000 / step)} A MINUTE`;
@@ -199,6 +210,7 @@ export class TimePanel extends Panel {
   }
 
   tap(): void {
+    if (this.hostTempo()) return;
     const now = performance.now();
     if (now - (this.taps.at(-1) ?? 0) > 2500) this.taps = [];
     this.taps.push(now);
@@ -241,24 +253,26 @@ export class OutPanel extends Panel {
   private readonly play: Button;
   private readonly loop: Button;
   private readonly mouth: Mouth;
-  constructor(screen: HTMLElement, rect: Rect, app: App, cb: { exportDialog: () => void }) {
+  constructor(screen: HTMLElement, rect: Rect, app: App, cb: { exportDialog: (() => void) | null }) {
     super(new MWindow(screen, { title: 'OUT LOUD', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.play = this.button([5, 5, 92, 33], 'PLAY', 'Play. Key: Space', () => app.toggle(), 'bigbtn');
-    this.loop = this.button([101, 5, 62, 16], 'LOOP', 'Round and round the cascade while you change things. Off: play the whole recording from the dotted line. Key: L', () => app.setLooping(!app.looping));
-    this.button([101, 22, 62, 16], 'EXPORT…', 'Save the result as a WAV file. Key: E', cb.exportDialog);
+    const { exportDialog } = cb;
+    // in the plugin the host exports, and the recording is a track that nothing can pause
+    this.loop = this.button([101, 5, 62, exportDialog ? 16 : 33], 'LOOP', 'Round and round the cascade while you change things. Off: play the whole recording from the dotted line. Key: L', () => app.setLooping(!app.looping));
+    if (exportDialog) this.button([101, 22, 62, 16], 'EXPORT…', 'Save the result as a WAV file. Key: E', exportDialog);
     this.mouth = new Mouth(this.win.body, 172, 5);
     this.label(5, 46, 'MIX');
     this.bar('mix', [36, 43, 186, 14], 'Dry / wet mix', 'Left: only the original. Middle: both at full level. Right: only the repetitions.', { origin: 0.5, format: (v) => (v === 50 ? 'BOTH' : v === 0 ? 'ORIGINAL ONLY' : v === 100 ? 'REPEATS ONLY' : v < 50 ? `REPEATS ${v * 2}%` : `ORIGINAL ${(100 - v) * 2}%`) });
     this.label(5, 63, 'UNDER');
-    this.select('original', [36, 60, 72, 14], 'The original under the cascade', 'What the recording does while the cascade plays. GOES ON: nothing changes. DUCKS: quieter. STOPS: silent until the cascade is over. WAITS: the recording pauses and carries on after it.', [
+    this.select('original', [36, 60, 72, 14], 'The original under the cascade', 'What the recording does while the cascade plays. GOES ON: nothing changes. DUCKS: quieter. STOPS: silent until the cascade is over.' + (exportDialog ? ' WAITS: the recording pauses and carries on after it.' : ''), [
       { value: 'mix', label: 'GOES ON' },
       { value: 'duck', label: 'DUCKS' },
       { value: 'cut', label: 'STOPS' },
-      { value: 'insert', label: 'WAITS' },
+      ...(exportDialog ? [{ value: 'insert', label: 'WAITS' }] : []),
     ]);
     this.select('character', [112, 60, 110, 14], 'Character', 'A finish for the repetitions only: leave it clean, or age it, crush it, or put it down a telephone.', CHARACTER_IDS.map((value) => ({ value, label: CHARACTER_NAMES[value] })));
     this.label(5, 80, 'LEVEL');
-    const level = new RangeBar(this.win.body, [36, 77, 186, 14], { label: 'Monitor level', tip: 'How loud you hear it. Does not change the export.', get: () => app.live.gain, set: (v) => (app.live.gain = v), format: (v) => `${Math.round(v * 100)}%` });
+    const level = new RangeBar(this.win.body, [36, 77, 186, 14], { label: 'Monitor level', tip: exportDialog ? 'How loud you hear it. Does not change the export.' : 'How loud PLAY and HEAR IT are. Does not change the track.', get: () => app.live.gain, set: (v) => (app.live.gain = v), format: (v) => `${Math.round(v * 100)}%` });
     this.updates.push(() => level.update());
   }
   transport(): void {

@@ -1,0 +1,113 @@
+# Build and check the plugin on all three systems whenever something it is made of changes.
+# Unsigned: release.yml makes the installers.
+name: Plugin
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "engine/**"
+      - "plugin/**"
+      - "src/**"
+      - "package-lock.json"
+      - ".github/workflows/plugin.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUCE_REF: "8.0.12"
+  PLUGINVAL: https://github.com/Tracktion/pluginval/releases/download/v1.0.4
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # the live side of the engine, also under the thread and address sanitizers
+  engine:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sanitize: ["", thread, "address,undefined"]
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          cmake -S engine -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DECHOLALIA_SANITIZE="${{ matrix.sanitize }}"
+          cmake --build build --parallel
+          build/live_test
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-15, flags: "-G Xcode", formats: Echolalia_AU Echolalia_VST3 Echolalia_CLAP }
+          - { name: Windows, os: windows-latest, flags: "-A x64", formats: Echolalia_VST3 Echolalia_CLAP }
+          - { name: Linux, os: ubuntu-latest, flags: "-DCMAKE_BUILD_TYPE=Release", formats: Echolalia_VST3 Echolalia_CLAP }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install what JUCE needs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libwebkit2gtk-4.1-dev libgl1-mesa-dev xvfb
+
+      - name: Get WebView2 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Register-PackageSource -provider NuGet -name nugetRepository -location https://www.nuget.org/api/v2 -Force
+          Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -RequiredVersion 1.0.1901.177 -Source nugetRepository -Force
+
+      - run: git clone --depth 1 --branch "$JUCE_REF" https://github.com/juce-framework/JUCE.git plugin/JUCE
+      - run: npm ci && npm run build
+
+      - name: Configure
+        run: cmake -S plugin -B build ${{ matrix.flags }} -DECHOLALIA_COPY_PLUGIN_AFTER_BUILD=OFF -DECHOLALIA_TESTS=ON -DECHOLALIA_LTO=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 3 --target ${{ matrix.formats }} EcholaliaTests
+
+      - name: Test the processor
+        run: |
+          "$(find build/tests -type f \( -name EcholaliaTests -o -name EcholaliaTests.exe \) | head -n 1)"
+
+      - name: pluginval
+        run: |
+          curl -fsSL -o pluginval.zip "$PLUGINVAL/pluginval_${{ matrix.name }}.zip"
+          ART=build/Echolalia_artefacts/Release
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            unzip -q pluginval.zip
+            pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            7z x pluginval.zip > /dev/null
+            ./pluginval.exe --strictness-level 8 --validate-in-process --validate "$(cygpath -w "$PWD/$ART/VST3/Echolalia.vst3")"
+          else
+            unzip -q pluginval.zip
+            xvfb-run -a ./pluginval --strictness-level 8 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
+          fi
+
+      - name: auval (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/Echolalia_artefacts/Release/AU/Echolalia.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 5
+          auval -v aufx Echl Amfs

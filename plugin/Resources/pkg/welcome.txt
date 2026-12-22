@@ -1,0 +1,18 @@
+ECHOLALIA: the end of a word becomes a cascade.
+
+This installer puts the plugin on your Mac in three formats (untick any you
+don't want under Customize):
+
+  * AU: Logic Pro, GarageBand
+  * VST3: Ableton Live, Bitwig, Cubase, Reaper...
+  * CLAP: Bitwig, Reaper...
+
+Put it on a vocal track as an insert (in Logic: Audio Units, then AMFAS),
+play, and press CATCH at the end of a word.
+
+If you have built Echolalia yourself before, first delete any copies in
+~/Library/Audio/Plug-Ins (Components, VST3, CLAP), so that your host doesn't
+load the old one.
+
+The same thing in a browser, for recordings you already have:
+https://github.com/clickysteve/echolalia

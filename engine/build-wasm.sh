@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds src/engine/echolalia.wasm from the C++ here. Needs Emscripten (this exact version, so that
-# the same source always gives the same file: CI rebuilds it and compares):
+# Builds src/engine/echolalia.wasm from the C++ here. The result is committed: the website and the
+# tests need no C++ tools. Needs Emscripten, this version:
 #   git clone https://github.com/emscripten-core/emsdk && cd emsdk
 #   ./emsdk install 4.0.15 && ./emsdk activate 4.0.15 && source ./emsdk_env.sh
 set -euo pipefail
@@ -12,4 +12,6 @@ OUT="${1:-../src/engine/echolalia.wasm}"
 em++ -std=c++17 -O3 -flto -ffp-contract=off -fno-exceptions -fno-rtti -DNDEBUG -Wall -Wextra -Werror \
   src/*.cpp wasm/api.cpp -o "$OUT" \
   -sSTANDALONE_WASM --no-entry -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=256KB -sFILESYSTEM=0
+# test/engine.test.ts compares this with the sources, so that nobody forgets to run this script
+node source-hash.mjs > "$OUT.source"
 echo "$(wc -c < "$OUT") bytes: $OUT"

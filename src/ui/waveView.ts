@@ -322,8 +322,9 @@ export class WaveView {
       const x = Math.round(this.x(app.cursor));
       s.dotted(x, TOP, bottom - TOP, true, 'ink', 2);
     }
-    if (app.live.playing) {
-      const f = app.auditioning ? app.selection.start + app.live.position : plan ? (outputToSource(plan, app.live.position) ?? (plan.dry.length === 1 ? app.live.position : null)) : null;
+    const at = app.live.playing ? app.live.position : (app.live.sounding ?? -1);
+    if (at >= 0) {
+      const f = app.live.playing && app.auditioning ? app.selection.start + at : plan ? (outputToSource(plan, at) ?? (plan.dry.length === 1 ? at : null)) : null;
       if (f !== null) this.playhead(Math.round(this.x(f)), TOP, bottom - TOP);
     }
   }

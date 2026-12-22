@@ -4,8 +4,9 @@ import { engineBytes } from '../engine/bytes';
 import type { Audio } from '../engine/voice';
 import workletUrl from './playback.worklet.ts?worker&url';
 import type { FromPlayer, ToPlayer } from './protocol';
+import type { PlaybackSide } from './sides';
 
-export class LivePlayer {
+export class LivePlayer implements PlaybackSide {
   playing = false;
   position = 0;
   level = 0;

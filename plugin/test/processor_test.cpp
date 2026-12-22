@@ -1,0 +1,129 @@
+/** The plugin without a host: parameters, triggers, tempo, saving, and buffers of any size. */
+#include "PluginProcessor.h"
+
+using namespace echolalia;
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* what) {
+  if (!ok) failures++;
+  std::printf("%s  %s\n", ok ? "ok    " : "FAILED", what);
+}
+
+struct Head final : juce::AudioPlayHead {
+  double bpm = 90, ppq = 0;
+  juce::Optional<PositionInfo> getPosition() const override {
+    PositionInfo p;
+    p.setBpm(bpm);
+    p.setPpqPosition(ppq);
+    p.setIsPlaying(true);
+    return p;
+  }
+};
+
+/** Plays the demo voice into it and returns how much louder it became after `from` seconds. */
+double added(EcholaliaProcessor& p, int channels, int block, double from, const std::function<void(double, juce::MidiBuffer&)>& each) {
+  const double sr = 48000;
+  p.setPlayConfigDetails(channels, channels, sr, block);
+  p.setNonRealtime(true);
+  p.prepareToPlay(sr, block);
+  Buffer x = demoVoice(sr);
+  x.resize(size_t(sr * 6), 0.f);
+  double e = 0;
+  for (int at = 0; at + block <= int(x.size()); at += block) {
+    juce::AudioBuffer<float> b(channels, block);
+    for (int c = 0; c < channels; c++) b.copyFrom(c, 0, x.data() + at, block);
+    juce::MidiBuffer midi;
+    each(at / sr, midi);
+    p.processBlock(b, midi);
+    for (int i = 0; i < block; i++)
+      if (at / sr >= from) e += double(b.getSample(0, i) - x[size_t(at + i)]) * (b.getSample(0, i) - x[size_t(at + i)]);
+  }
+  return e;
+}
+}  // namespace
+
+int main() {
+  const juce::ScopedJuceInitialiser_GUI init;
+  {
+    EcholaliaProcessor p;
+    int count = 0;
+    for (int i = 0; i < kParamCount; i++) {
+      auto* q = p.param(i);
+      if (!q) continue;
+      count++;
+      if (std::abs(EcholaliaProcessor::valueOf(q) - kParams[i].def) > 0.01) check(false, kParams[i].id);
+    }
+    check(count == kParamCount - 1 && p.getParameters().size() == count + EcholaliaProcessor::extraCount, "every setting but the tempo is a parameter, and starts where the website does");
+  }
+  for (const int channels : {1, 2})
+    for (const int block : {37, 512, 4096}) {
+      EcholaliaProcessor p;
+      check(added(p, channels, block, 0, [](double, juce::MidiBuffer&) {}) == 0, "nothing caught: the track is untouched");
+      EcholaliaProcessor q;
+      bool on = false;
+      const double e = added(q, channels, block, 2.95, [&](double t, juce::MidiBuffer&) {
+        if (t >= 2.95 && !on) {
+          q.extra(EcholaliaProcessor::catchIt)->setValueNotifyingHost(1);
+          on = true;
+        }
+      });
+      check(e > 10 && q.live.take().name == "Caught", "CATCH by automation");
+      EcholaliaProcessor r;
+      bool sent = false;
+      const double m = added(r, channels, block, 2.95, [&](double t, juce::MidiBuffer& midi) {
+        if (t >= 2.95 && !sent) midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.f), block / 2);
+        sent = sent || t >= 2.95;
+      });
+      check(m > 10 && r.live.take().name == "Caught", "CATCH by a MIDI note");
+    }
+  {
+    EcholaliaProcessor p;
+    Head head;
+    p.setPlayHead(&head);
+    added(p, 2, 512, 0, [](double, juce::MidiBuffer&) {});
+    check(p.hostTempo && std::abs(p.settings().params.bpm - 90) < 1e-9, "the tempo is the host's");
+  }
+  {
+    // a song is saved and opened again
+    EcholaliaProcessor a;
+    bool on = false;
+    added(a, 2, 512, 0, [&](double t, juce::MidiBuffer&) {
+      if (t >= 2.95 && !on) {
+        a.extra(EcholaliaProcessor::catchIt)->setValueNotifyingHost(1);
+        on = true;
+      }
+    });
+    const auto set = [&](const char* id, double v) { a.param(paramIndex(id))->setValueNotifyingHost(a.param(paramIndex(id))->convertTo0to1(float(v))); };
+    set("decay", 33);
+    set("pattern", 3);
+    set("key", 14);
+    a.setCustom(2, -7);
+    a.session = "preset";
+    juce::MemoryBlock without;
+    a.getStateInformation(without);
+    a.extra(EcholaliaProcessor::hold)->setValueNotifyingHost(1);
+    juce::MemoryBlock state;
+    a.getStateInformation(state);
+    check(without.getSize() < 4000 && state.getSize() > 50000, "a held word is saved with the song, another one is not");
+    EcholaliaProcessor b;
+    b.prepareToPlay(48000, 512);
+    b.setStateInformation(state.getData(), int(state.getSize()));
+    const auto s = b.settings();
+    check(s.params.decay == 33 && s.params.pattern == Pattern::custom && s.params.key == 14 && s.params.custom[2] == -7 && s.hold && b.session == "preset", "settings come back");
+    check(b.extra(EcholaliaProcessor::catchIt)->getValue() < 0.5f, "CATCH does not");
+    const Take t = a.live.take();
+    const Take u = b.live.take();
+    double worst = 1;
+    if (u.audio && u.audio->frames() == t.audio->frames()) {
+      worst = 0;
+      for (size_t i = 0; i < t.audio->channels[0].size(); i++) worst = std::max(worst, double(std::abs(t.audio->channels[0][i] - u.audio->channels[0][i])));
+    }
+    check(worst < 1e-6 && u.selection.start == t.selection.start && u.selection.end == t.selection.end && u.name == "Caught", "and so does the word");
+    const char junk[] = "not a state";
+    b.setStateInformation(junk, sizeof junk);
+    check(b.settings().params.decay == 33, "nonsense is ignored");
+  }
+  std::printf(failures ? "%d failed\n" : "processor: all good\n", failures);
+  return failures ? 1 : 0;
+}

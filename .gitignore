@@ -3,3 +3,8 @@ dist/
 test-results/
 .DS_Store
 *.log
+/plugin/JUCE
+/plugin/build*/
+/plugin/dist/
+/build/
+/engine/build/

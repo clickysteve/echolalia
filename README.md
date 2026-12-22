@@ -1,7 +1,7 @@
 # ECHOLALIA
 
-**Pick the end of a word and it sings on.** A melodic syllable repeater for the browser, from the
-Slop Factory.
+**Pick the end of a word and it sings on.** A melodic syllable repeater, in the browser and as a plugin
+(AU, VST3, CLAP), from the Slop Factory.
 
 *Echolalia: saying again what was just said.*
 
@@ -10,7 +10,8 @@ Not a delay: every repetition has its own pitch, time, level and place, and each
 the original recording, never from the repetition before it. The tenth is as clean as the first.
 It works on voices, and on anything else you put in.
 
-<https://clickysteve.github.io/echolalia/>
+In the browser: <https://clickysteve.github.io/echolalia/>. In your DAW, on a running track:
+[docs/PLUGIN.md](docs/PLUGIN.md).
 
 ![ECHOLALIA](docs/screenshot.png)
 
@@ -66,14 +67,19 @@ npm run test:e2e
 The second builds the app and drives it in Chromium (`npx playwright install chromium` once, or set
 `CHROMIUM` to the path of one you have).
 
+The engine is C++, in `engine/`. The website uses a compiled copy that is in the repository, so you only
+need a C++ compiler to change the engine (`npm run engine`) or to build the plugin
+([how](docs/PLUGIN.md#build-it)).
+
 If npm stops with `Cannot read properties of null (reading 'edgesOut')` when you add a package, that
 is a bug in npm 10: use `npx npm@11 install …`.
 
 ## More
 
 - [docs/DSP.md](docs/DSP.md): how the repetitions are made, why those methods, and where they fail.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is arranged, what comes from Slop
-  Factory Core, and the way to live, MIDI and plugin versions.
+- [docs/PLUGIN.md](docs/PLUGIN.md): the plugin: how to use, install, build and release it.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is arranged, how the website and the plugin
+  stay the same, and what comes from Slop Factory Core.
 
 ## Known limitations
 
@@ -93,6 +99,6 @@ is a bug in npm 10: use `npx npm@11 install …`.
 
 ## Licence
 
-MIT. The interface parts (`src/ui`: windows, buttons, menus, dialogs, tooltips, styles) began as
+MIT (the plugin also contains JUCE, which has [terms of its own](docs/PLUGIN.md#licence)). The interface parts (`src/ui`: windows, buttons, menus, dialogs, tooltips, styles) began as
 [The Breakery](https://github.com/clickysteve/the-breakery)'s. Fonts: Tiny5 and Silkscreen (SIL Open
 Font License).

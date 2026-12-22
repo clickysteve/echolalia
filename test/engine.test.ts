@@ -1,7 +1,14 @@
 /** The engine is C++ and the interface is TypeScript: here is what keeps the two in step. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { sourceHash } from '../engine/source-hash.mjs';
 import { DEFAULT_PARAMS, NUMERIC, type NumericId } from '../src/engine';
 import { CHOICES, PARAM_IDS, paramTable } from '../src/engine/wasm';
+
+it('the compiled engine is the one in engine/', () => {
+  const built = readFileSync(new URL('../src/engine/echolalia.wasm.source', import.meta.url), 'utf8').trim();
+  expect(built, 'engine/ has changed: run npm run engine').toBe(sourceHash());
+});
 
 describe('the table of settings', () => {
   const table = paramTable();

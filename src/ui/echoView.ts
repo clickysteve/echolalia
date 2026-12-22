@@ -147,7 +147,7 @@ export class EchoView {
     s.text('L', LEFT - 5, base + 7, 'ink', { tiny: true, align: 'right' });
     s.text('R', LEFT - 5, h - 1, 'ink', { tiny: true, align: 'right' });
 
-    const pos = app.live.playing && !app.auditioning ? app.live.position : -1;
+    const pos = app.live.playing && !app.auditioning ? app.live.position : (app.live.sounding ?? -1);
     const shape = (peaks: Float32Array, x0: number, x1: number, st: number, gain: number, tone: Tone, role: 'echo' | 'fragment'): void => {
       const cy = y(st);
       const a = Math.floor(x0);

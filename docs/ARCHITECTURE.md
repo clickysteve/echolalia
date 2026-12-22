@@ -1,14 +1,39 @@
 # Architecture
 
+One engine in C++, one interface in TypeScript, two products: the website and the plugin.
+
 ```
-src/engine/   the effect. Plain TypeScript: no DOM, no Web Audio, no Core, no dependencies.
-src/audio/    the browser's part: render worker, playback and capture worklets, WAV, CHARACTER.
-src/app/      state, undo, transport (app.ts); what survives a reload (session.ts). No DOM.
+engine/       the effect. Standard C++17, no dependencies.
+  src/          pitch, time, DSP, rendering, playback; live.* is what only the plugin uses
+  wasm/         the same code as a WebAssembly module, for the website
+  test/         the live side, on two real threads
+src/engine/   the engine as the interface sees it: types, presets, and calls into the module.
+src/audio/    the browser's part: render worker, playback and capture worklets, WAV.
+src/app/      state, undo, transport (app.ts); what survives a reload (session.ts); the plugin's
+              side in place of the browser's (host.ts). No DOM.
 src/ui/       windows, canvases and controls. main.ts puts them together.
+plugin/       the engine and the built website in a JUCE plugin. See PLUGIN.md.
 test/         unit tests, and test/e2e for the whole app in a browser.
 ```
 
-Each layer uses only the ones above it in this list. `src/ui` may use all of them.
+In `src/`, each layer uses only the ones above it in this list. `src/ui` may use all of them.
+
+## Keeping the two in step
+
+There is nothing to synchronise: a change to the engine or the interface is a change to both.
+
+- **The engine.** After a change in `engine/`, run `npm run engine` (it needs Emscripten; the script says
+  which). It compiles `src/engine/echolalia.wasm`, which is committed, so that nobody else needs a C++
+  compiler for the website. A test fails if you forget.
+- **The settings.** `engine/src/params.cpp` is the table that the plugin makes its host parameters from;
+  `src/engine/params.ts` is the interface's. A test fails if they differ in anything.
+- **The interface.** The plugin contains `dist/`, the very files that the website serves. At the start
+  `main.ts` asks whether there is a plugin around it (`Host.connect`). If so, `host.ts` takes the place of
+  the render worker and the AudioWorklet (`audio/sides.ts` says what that takes), and the few controls
+  that make no sense there are left out.
+- **The version** of both is the one in `package.json`.
+
+Every push runs the website's tests, and builds and validates the plugin on macOS, Windows and Linux.
 
 ## From a setting to a sound
 
@@ -18,23 +43,38 @@ EchoParams ─► planCascade ─► Plan ─► FragmentVoices ─► renderCas
                                                                                     └─► export
 ```
 
-- **`EchoParams`** (`engine/params.ts`): every setting, flat and serialisable, with a table of ranges.
+- **`EchoParams`** (`src/engine/params.ts`, and `Params` in C++): every setting, flat and serialisable, with a table of ranges.
   `repairParams` makes a valid set out of anything, so old or damaged presets still load. Saved
   settings carry a version (`app/session.ts`); `migrateMelody` keeps the melodies of the first one.
-- **`Plan`** (`engine/schedule.ts`): when, how long, what pitch, how loud, where. Only arithmetic. The
+- **`Plan`** (`schedule`): when, how long, what pitch, how loud, where. Only arithmetic. The
   ECHO window draws it.
-- **`FragmentVoices`** (`engine/voice.ts`): one fragment at any pitch, cached. Changing the decay does
+- **`FragmentVoices`** (`voice`): one fragment at any pitch, cached. Changing the decay does
   no DSP; changing one note re-pitches one note.
-- **`Program`** (`engine/program.ts`): the finished cascade, and which parts of the original play when.
+- **`Program`** (`program`): the finished cascade, and which parts of the original play when.
   `readProgram` gives any block from any position. **Playback and export both call it**, so the file is
   what you heard.
 
 Rendering runs in a worker. While one render runs, newer settings replace each other, so a dragged
-slider never builds a queue. Playback is an AudioWorklet around `engine/player.ts`; any change
+slider never builds a queue. Playback is an AudioWorklet around the engine's `ProgramPlayer`; any change
 (settings, loop, seek, stop) is a 512-frame crossfade, so it never clicks and never stops. The
 AudioContext runs at the recording's own sample rate, so nothing is resampled on the way to an export.
 
 The original is only ever read.
+
+## Live, in the plugin
+
+`Live` (`engine/src/live.h`) has three sides, each on its own thread:
+
+- **The audio thread** writes what it hears into a ring of 12 seconds and mixes what is ready. It never waits
+  and never allocates. On CATCH it only leaves a note of when, and with which settings.
+- **A background thread** picks up the note, copies the last 6 seconds, finds the word, plans the cascade and
+  hands it over *before* it is rendered. Then it renders one repetition at a time, always the one that is
+  due first (`Cascade::ready` says how much is finished). So the first note only waits for itself.
+- **The interface** reads the current take and a `Picture` of its cascade, and never touches the audio.
+
+When a repetition is not ready in time it fades in late, or is left out, and the rest stays in rhythm. In a
+bounce the audio thread does the rendering itself, so nothing is ever late. Both give the same samples, and
+a test holds them to it. With HOLD the cascade is rendered beforehand, whenever a setting changes.
 
 ## What comes from Slop Factory Core
 
@@ -46,8 +86,9 @@ The original is only ever read.
 | `snapToZeroCrossing` | SNAP |
 | `IndexedDbSampleStore`, `sampleFromBytes` | Keeping the last recording |
 | `encodeWav16`, `fileName`, `slug` | Export |
-| `FX_PRESETS`, `processBuffers` | CHARACTER |
 | palette module | Colours, shared with the other apps |
+
+CHARACTER is Core's output FX, ported to C++ (`engine/src/character.cpp`); a test compares the two.
 
 Not in Core, so made here. These could move there one day:
 
@@ -59,19 +100,8 @@ Not in Core, so made here. These could move there one day:
 
 Other run-time dependencies: the two fonts. For development: Vite, TypeScript, Vitest, Playwright.
 
-## Later versions
+## Left for later
 
-None of these exist yet. This is why they are not blocked.
-
-- **A live effect.** `FragmentVoices` takes any audio and any range. A capture worklet writing a
-  rolling buffer, and a "that bit, now" button, would hand it the last syllable. VOICE on a short
-  fragment takes a few milliseconds a note, but the first repetition would still have to start before
-  the last is rendered: render note by note, which `mixRepetition` allows.
-- **MIDI.** `pitched(semitones, …)` and `mixRepetition` do not care where a pitch or an onset came
-  from. A held key can be a repetition.
-- **VST3 / AU.** The engine is arithmetic on float arrays, with flat parameters that have ids, ranges
-  and defaults. It can be ported to C++ or Rust file by file, with the tests as the specification. It
-  allocates memory as it renders, so a port keeps the same split: render in the background, read
-  blocks on the audio thread.
-
-Also left for later: several cascades on one recording, preset files, tempo detection.
+Several cascades on one recording, preset files, tempo detection. In the plugin: a held MIDI key as a
+repetition (`pitched(semitones, …)` does not care where a pitch comes from), and catching word endings by
+itself.
