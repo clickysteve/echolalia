@@ -1,6 +1,8 @@
 /** The plugin without a host: parameters, triggers, tempo, saving, and buffers of any size. */
 #include "PluginProcessor.h"
 
+#include <csignal>
+
 using namespace echolalia;
 
 namespace {
@@ -123,6 +125,18 @@ int main() {
     const char junk[] = "not a state";
     b.setStateInformation(junk, sizeof junk);
     check(b.settings().params.decay == 33, "nonsense is ignored");
+  }
+  {
+#if JUCE_LINUX
+    // needs a display (xvfb-run). JUCE's browser process loads the plugin's file, which only works for a
+    // library: here it ends at once, and writing to it must not end the test.
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+    EcholaliaProcessor p;
+    const std::unique_ptr<juce::AudioProcessorEditor> e(p.createEditor());
+    bool web = false;
+    for (auto* c : e->getChildren()) web = web || dynamic_cast<juce::WebBrowserComponent*>(c);
+    check(web, "the window is the real one, not the plain controls");
   }
   std::printf(failures ? "%d failed\n" : "processor: all good\n", failures);
   return failures ? 1 : 0;

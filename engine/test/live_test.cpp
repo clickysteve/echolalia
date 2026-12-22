@@ -213,6 +213,34 @@ int main() {
     r.live.prepare(96000, 2);
     CHECK(std::abs(r.live.take().selection.start - 2 * ms(2600)) < 3 && r.live.take().audio->frames() == 2 * int(demo.size()), "resampled");
   }
+  {
+    // a host that changes its buffer size must not wait for a renderer that is never done
+    Live live;
+    live.prepare(SR, 1);
+    live.setTake(std::make_shared<Audio>(Audio{SR, {demo}}), {ms(2600), ms(2840)}, "Demo");
+    std::atomic<bool> done{false};
+    std::atomic<int> steps{0};
+    std::thread worker([&] {
+      LiveSettings s;
+      while (!done) {
+        s.params.decay = steps % 90;
+        if (live.work([&] { return s; }, true)) steps++;
+        else std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    });
+    while (steps < 10) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    double longest = 0;
+    for (int i = 0; i < 10; i++) {
+      const auto from = std::chrono::steady_clock::now();
+      live.prepare(SR, 1);
+      longest = std::max(longest, std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
+      const int before = steps;
+      while (steps == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    done = true;
+    worker.join();
+    CHECK(longest < 1, "prepare waited %.2f s", longest);
+  }
   std::printf(failures ? "%d failed\n" : "live engine: all good\n", failures);
   return failures ? 1 : 0;
 }

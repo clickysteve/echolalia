@@ -86,7 +86,8 @@ jobs:
 
       - name: Test the processor
         run: |
-          "$(find build/tests -type f \( -name EcholaliaTests -o -name EcholaliaTests.exe \) | head -n 1)"
+          run() { if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "$@"; else "$@"; fi; }
+          run "$(find build/tests -type f \( -name EcholaliaTests -o -name EcholaliaTests.exe \) | head -n 1)"
 
       - name: pluginval
         run: |
@@ -94,13 +95,13 @@ jobs:
           ART=build/Echolalia_artefacts/Release
           if [[ "$RUNNER_OS" == macOS ]]; then
             unzip -q pluginval.zip
-            pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
+            pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
           elif [[ "$RUNNER_OS" == Windows ]]; then
             7z x pluginval.zip > /dev/null
-            ./pluginval.exe --strictness-level 8 --validate-in-process --validate "$(cygpath -w "$PWD/$ART/VST3/Echolalia.vst3")"
+            ./pluginval.exe --strictness-level 10 --validate-in-process --validate "$(cygpath -w "$PWD/$ART/VST3/Echolalia.vst3")"
           else
             unzip -q pluginval.zip
-            xvfb-run -a ./pluginval --strictness-level 8 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
+            xvfb-run -a ./pluginval --strictness-level 10 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
           fi
 
       - name: auval (macOS)

@@ -23,6 +23,14 @@ static bool operator==(const Params& a, const Params& b) {
 static bool operator==(const Fragment& a, const Fragment& b) { return a.start == b.start && a.end == b.end; }
 static float towards(float v, float to, float step) { return v < to ? std::min(to, v + step) : std::max(to, v - step); }
 
+namespace {
+struct Urgent {
+  std::atomic<int>& n;
+  explicit Urgent(std::atomic<int>& a) : n(a) { n++; }
+  ~Urgent() { n--; }
+};
+}  // namespace
+
 template <class T>
 std::shared_ptr<T> Live::keep(std::shared_ptr<T> p) {
   const std::lock_guard<std::mutex> l(keepLock);
@@ -32,6 +40,7 @@ std::shared_ptr<T> Live::keep(std::shared_ptr<T> p) {
 }
 
 void Live::prepare(double sampleRate, int ch) {
+  const Urgent u(urgent);
   const std::lock_guard<std::mutex> w(working);
   size_t size = 1;
   while (size < kMemory * sampleRate) size <<= 1;
@@ -138,8 +147,10 @@ void Live::process(float* L, float* R, int n, const LiveSettings& s, const Clock
     // the ring holds everything up to here, for whoever catches
     now.store(at + m, std::memory_order_release);
     if (wait) {
+      const Urgent u(urgent);
+      const std::lock_guard<std::mutex> w(working);
       const auto same = [&s] { return s; };
-      while (work(same, false)) {
+      while (step(same, false)) {
       }
     }
     Sounding next;
@@ -298,7 +309,12 @@ void Live::finish(const Job& j, bool watched) {
 }
 
 bool Live::work(const std::function<LiveSettings()>& settings, bool watched) {
+  if (urgent.load()) return false;
   const std::lock_guard<std::mutex> w(working);
+  return step(settings, watched);
+}
+
+bool Live::step(const std::function<LiveSettings()>& settings, bool watched) {
   Trigger t;
   if (asks.pop(t)) {
     begin(t);

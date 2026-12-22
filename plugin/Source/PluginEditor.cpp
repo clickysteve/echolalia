@@ -104,7 +104,9 @@ void EcholaliaEditor::paint(juce::Graphics& g) {
 juce::WebBrowserComponent::Options EcholaliaEditor::options() {
   using Options = juce::WebBrowserComponent::Options;
   return Options()
+#if JUCE_WINDOWS
       .withBackend(Options::Backend::webview2)
+#endif
       .withWinWebView2Options(Options::WinWebView2().withUserDataFolder(juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Echolalia")).withStatusBarDisabled().withBackgroundColour(juce::Colours::white))
       .withKeepPageLoadedWhenBrowserIsHidden()
       .withNativeIntegrationEnabled()

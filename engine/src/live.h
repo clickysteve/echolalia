@@ -96,7 +96,7 @@ class Live {
   /** Silence everything that is sounding. Audio thread. */
   void quiet();
 
-  /** One piece of work. True when there may be more. `settings` is asked for the newest. */
+  /** For the background thread. One piece of work. True when there may be more. `settings` is asked for the newest. */
   bool work(const std::function<LiveSettings()>& settings, bool watched);
   bool wanted() const { return !asks.empty(); }
 
@@ -155,6 +155,7 @@ class Live {
     int take = 0;
   };
 
+  bool step(const std::function<LiveSettings()>& settings, bool watched);
   int64_t onset(const Trigger& t, int64_t natural, bool lead) const;
   void trigger(const Trigger& t);
   void start(Sounding s);
@@ -194,6 +195,8 @@ class Live {
 
   // background
   std::mutex working;
+  /** somebody needs `working` now: the background thread would otherwise take it again at once, for ever */
+  std::atomic<int> urgent{0};
   std::shared_ptr<FragmentVoices> voices;
   int voicesTake = 0;
   std::vector<Job> jobs;
