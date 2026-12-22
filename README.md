@@ -10,6 +10,8 @@ Not a delay: every repetition has its own pitch, time, level and place, and each
 the original recording, never from the repetition before it. The tenth is as clean as the first.
 It works on voices, and on anything else you put in.
 
+<https://clickysteve.github.io/echolalia/>
+
 ![ECHOLALIA](docs/screenshot.png)
 
 ## Use it
@@ -50,7 +52,8 @@ npm run dev
 ```
 
 Then open <http://localhost:5214>. `npm run build` makes a static site in `dist/` that works at any
-address. Recording needs https or localhost.
+address. Recording needs https or localhost. Every push to `main` that passes the tests is published to
+GitHub Pages.
 
 ```bash
 npm test
