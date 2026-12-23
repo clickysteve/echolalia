@@ -18,23 +18,62 @@ declare global {
   }
 }
 
-/** The plugin's own settings, in its order. */
+/** The plugin's own settings that are one of a few, in its order (engine/src/triggers.h). */
+export const EXTRA_CHOICES = {
+  /** what is caught: the held end of the last word, the last drum hit, or whatever came just before */
+  find: ['word', 'hit', 'now'],
+  /** what sets it off by itself */
+  when: ['phrases', 'hits', 'bars', 'hand'],
+  source: ['track', 'side'],
+  which: ['any', 'kick', 'snare', 'hat'],
+  bars: ['1/4', '1/2', '1', '2', '4', '8'],
+  lasts: ['set', 'fill', 'sung'],
+  fill: ['1/4', '1/2', '1', '2', '4'],
+} as const;
+type Choice<K extends keyof typeof EXTRA_CHOICES> = (typeof EXTRA_CHOICES)[K][number];
+/** The plugin's own settings. */
 export interface Extras {
   /** say the caught word again every time, instead of catching a new one */
   hold: boolean;
-  /** what CATCH takes: the held end of the last word, or whatever came just before */
-  justNow: boolean;
-  /** ms */
+  find: Choice<'find'>;
+  /** ms: the longest catch */
   longest: number;
   /** the first repetition waits for the beat */
   beat: boolean;
+  /** catch by itself */
+  listen: boolean;
+  when: Choice<'when'>;
+  source: Choice<'source'>;
+  /** ms of quiet that end a phrase */
+  gap: number;
+  /** % */
+  sens: number;
+  which: Choice<'which'>;
+  /** only every so many phrases or hits */
+  every: number;
+  /** how often BARS does it, in bars */
+  bars: Choice<'bars'>;
+  onBeat: number;
+  /** % */
+  chance: number;
+  lasts: Choice<'lasts'>;
+  fill: Choice<'fill'>;
+  overlap: boolean;
 }
-const EXTRAS = ['hold', 'justNow', 'longest', 'beat'] as const satisfies readonly (keyof Extras)[];
+/** As they are until the plugin says otherwise, and in its order. */
+const START: Extras = { hold: false, find: 'word', longest: 240, beat: false, listen: true, when: 'phrases', source: 'track', gap: 200, sens: 50, which: 'any', every: 1, bars: '1', onBeat: 1, chance: 100, lasts: 'sung', fill: '1', overlap: false };
+const EXTRAS = Object.keys(START) as (keyof Extras)[];
+const encodeExtra = (id: keyof Extras, v: Extras[keyof Extras]): number => (typeof v === 'string' ? (EXTRA_CHOICES[id as keyof typeof EXTRA_CHOICES] as readonly string[]).indexOf(v) : Number(v));
+function decodeExtra(id: keyof Extras, v: number): Extras[keyof Extras] {
+  if (typeof START[id] === 'boolean') return v === 1;
+  return (EXTRA_CHOICES as Record<string, readonly string[]>)[id]?.[v] as Extras[keyof Extras] ?? v;
+}
 const MELODY = PARAM_IDS.length;
 const LEVELS = MELODY + MAX_REPEATS;
 const STEPS = LEVELS + MAX_REPEATS;
 const EXTRA = VALUE_COUNT;
 const HOST_TEMPO = EXTRA + EXTRAS.length;
+const SIDECHAIN = HOST_TEMPO + 1;
 
 interface FromHost {
   /** once, at the start */
@@ -46,8 +85,8 @@ interface FromHost {
   set?: [number, number | boolean][];
   take?: { id: number; name: string; sampleRate: number; channels: number; start: number; end: number };
   picture?: { take: number; serial: number; method: number; start: number; end: number; note: number | null; song: number; shapes: number[] };
-  /** playing, position, level, position of what sounds on the track */
-  transport?: [boolean, number, number, number];
+  /** playing, position, level, position of what sounds on the track, whether it hears something */
+  transport?: [boolean, number, number, number, boolean];
 }
 
 export interface HostEvents {
@@ -58,9 +97,13 @@ export interface HostEvents {
 }
 
 export class Host implements PlaybackSide, RenderSide {
-  readonly extras: Extras = { hold: false, justNow: false, longest: 240, beat: false };
+  readonly extras: Extras = { ...START };
   /** the host sets the tempo */
   hostTempo = false;
+  /** the host sends something to the sidechain input */
+  sidechain = false;
+  /** a phrase, a hit or a bar line, just now */
+  hears = false;
   version = '';
   session = '';
 
@@ -79,7 +122,7 @@ export class Host implements PlaybackSide, RenderSide {
 
   private volume = 0.8;
   /** everything by number, as the plugin has it */
-  private readonly state: number[] = Array.from({ length: HOST_TEMPO + 1 }, () => NaN);
+  private readonly state: number[] = Array.from({ length: SIDECHAIN + 1 }, () => NaN);
   private take: { id: number; audio: Audio } | null = null;
   private serial = 0;
   private asked: { selection: Fragment; params: EchoParams } | null = null;
@@ -144,7 +187,7 @@ export class Host implements PlaybackSide, RenderSide {
     if (m.picture) this.draw(m.picture);
     if (m.transport) {
       const { playing } = this;
-      [this.playing, this.position, this.level, this.sounding] = m.transport;
+      [this.playing, this.position, this.level, this.sounding, this.hears] = m.transport;
       if (playing !== this.playing) this.onPlayback();
     }
   }
@@ -160,8 +203,9 @@ export class Host implements PlaybackSide, RenderSide {
       else others = true;
     }
     if (others) {
-      EXTRAS.forEach((id, i) => ((this.extras as unknown as Record<string, unknown>)[id] = id === 'longest' ? this.state[EXTRA + i] : this.state[EXTRA + i] === 1));
+      EXTRAS.forEach((id, i) => Object.assign(this.extras, { [id]: decodeExtra(id, this.state[EXTRA + i]!) }));
       this.hostTempo = this.state[HOST_TEMPO] === 1;
+      this.sidechain = this.state[SIDECHAIN] === 1;
       this.events?.extras();
     }
     if (!settings) return;
@@ -176,8 +220,10 @@ export class Host implements PlaybackSide, RenderSide {
 
   setExtra<K extends keyof Extras>(id: K, value: Extras[K]): void {
     this.extras[id] = value;
-    this.state[EXTRA + EXTRAS.indexOf(id)] = Number(value);
-    this.send({ type: 'set', index: EXTRA + EXTRAS.indexOf(id), value: Number(value) });
+    const index = EXTRA + EXTRAS.indexOf(id);
+    const number = encodeExtra(id, value);
+    this.state[index] = number;
+    this.send({ type: 'set', index, value: number });
     this.events?.extras();
   }
   catch(down: boolean): void {

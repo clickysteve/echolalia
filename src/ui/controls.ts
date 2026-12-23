@@ -180,7 +180,7 @@ export class TimePanel extends Panel {
     screen: HTMLElement,
     rect: Rect,
     app: App,
-    private readonly cb: { findTempo: () => void; hostTempo: () => boolean },
+    private readonly cb: { findTempo: (() => void) | null; hostTempo: () => boolean },
   ) {
     super(new MWindow(screen, { title: 'TIME', role: 'time', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.label(5, 9, 'REPEATS');
@@ -191,10 +191,10 @@ export class TimePanel extends Panel {
     ];
     const bpmLabel = this.label(5, 28, 'BPM');
     const bpm = this.number('bpm', [26, 24, 34, 15], 'Tempo', 'Beats per minute. Drag, type, or tap it in.', 3);
-    const find = this.button([92, 24, 32, 15], 'FIND', 'Listen to the recording and set its tempo. Best with drums.', cb.findTempo);
+    const find = this.button([92, 24, 32, 15], 'FIND', 'Listen to the recording and set its tempo. Best with drums.', () => cb.findTempo?.());
     const tap = this.button([63, 24, 30, 15], 'TAP', 'Tap four or more times in time with the recording. Key: T', () => this.tap());
     const division = this.select('division', [128, 24, 72, 15], 'Note length', 'The time from one repetition to the next. T: triplet. A dot: half as long again.', Object.keys(DIVISIONS).map((value) => ({ value, label: value.replace('T', ' TRIPLET').replace('.', ' DOTTED') })));
-    const theirs = this.label(64, 28, 'FROM THE HOST');
+    const theirs = this.label(64, 28, 'FROM HOST');
     const msLabel = this.label(5, 28, 'EVERY');
     const ms = this.bar('ms', [48, 24, 152, 15], 'Spacing', 'The time from one repetition to the next.', { log: true });
     this.label(5, 47, 'RHYTHM');
@@ -215,7 +215,8 @@ export class TimePanel extends Panel {
       free!.on = !on;
       const host = cb.hostTempo();
       for (const e of [bpmLabel, bpm.el, division.el]) e.classList.toggle('hidden', !on);
-      for (const e of [tap.el, find.el]) e.classList.toggle('hidden', !on || host);
+      tap.el.classList.toggle('hidden', !on || host);
+      find.el.classList.toggle('hidden', !on || host || !cb.findTempo);
       theirs.classList.toggle('hidden', !on || !host);
       bpm.el.classList.toggle('off', host);
       for (const e of [msLabel, ms.el]) e.classList.toggle('hidden', on);

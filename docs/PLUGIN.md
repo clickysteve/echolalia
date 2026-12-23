@@ -5,37 +5,67 @@ Windows and Linux. It is the same engine and the same window as the website, on 
 
 ## Use it
 
-Put it on a vocal track.
+Put it on a vocal track and play. When a phrase ends, its last held vowel is taken, and the cascade
+follows in the rhythm of the word until the singer is back.
 
-1. Play. At the end of a word, press **CATCH**. The last held vowel is taken, and its cascade follows
-   in the rhythm of the word.
-2. Let the host press it: automate **Catch**, or send the plugin any **MIDI note**. (Logic gives MIDI
-   to audio effects only through automation, so automate there.)
-3. The word stays in the window. **PLAY** loops it while you change things, exactly as on the website:
-   other endings, a trimmed selection, presets, a melody drawn in ECHO.
-4. **HOLD** keeps that word. From then on every CATCH says it again, at once. A held word is saved with
-   the song.
+**HOLD** keeps the word that is there. From then on it is said again every time, and it is saved with the
+song. It is also how to work on one word in peace: **PLAY** loops it while you change things, exactly as on
+the website (other endings, a trimmed selection, presets, a melody drawn in ECHO).
+
+### WHEN: what sets it off
+
+| | |
+|---|---|
+| **PHRASES** | The singer stops. It answers once it has been quiet for **GAP** (200 ms as it comes). |
+| **HITS** | Drum hits: all of them, or only **KICKS**, **SNARES** or **HATS**, so it works on a whole kit too. Each hit is repeated, from one step (the note length in TIME) after it. |
+| **BARS** | The bars of the song, while it plays: every 1/4 bar to every 8 bars, **ON BEAT** 1 to 8. The first repetition is on the grid. Takes the last word or hit since the bar line before; where there was nothing, it keeps quiet. With HOLD: the same word every time. |
+| **BY HAND** | Only CATCH. |
+
+**CATCH** works in all of them. Press it, automate **Catch**, or send the plugin any **MIDI note**. (Logic
+gives MIDI to audio effects only through automation, so automate there.)
 
 | Control | What it does |
 |---|---|
-| **LAST WORD / JUST NOW** | LAST WORD listens back up to 3 seconds for the last held syllable, so a late press still catches it, in rhythm. JUST NOW takes exactly what came before the press. |
-| **UP TO** | The longest piece that is taken. |
-| **ON BEAT** | The first repetition waits for the song's grid. Off: it keeps the rhythm of the word. |
+| **LISTEN** | Off: nothing happens by itself. Automate it to have cascades in the chorus only. The square next to it is lit while something is heard. |
+| **EVERY**, **CHANCE** | Only every second phrase, every fourth hit... or only some of them. The dice belong to the place in the song, so a bounce is the same as what you heard. |
+| **LISTEN TO: SIDECHAIN** | It waits for the phrases or hits of another track, and repeats this one. |
+| **SENS** | How quiet a sound still counts. |
+| **GOES ON** | **ALL ITS REPEATS**: as set in TIME. **TO FILL**: round and round for 1/4 bar to 4 bars, ending on the grid. **UNTIL SUNG OVER**: all its repeats, but it makes room as soon as the singer is back (on a drum track: until the next hit). |
+| **OVERLAP** | On: a new cascade leaves the one before it alone. Off: it takes its place. |
+
+### Some ways to use it
+
+- **A roll on every snare.** On the drums: HITS, SNARES, and a drum preset such as Snare Roll or Press Roll.
+- **The snare makes the voice stutter.** On the voice: HITS, LISTEN TO: SIDECHAIN, SNARES, JUST NOW. Send the
+  snare to the plugin's sidechain input (in Logic: the *Side Chain* menu at the top right of the plugin's window).
+- **Fills.** BARS, EVERY 4 BARS, ON BEAT 4, TO FILL 1/4 BAR.
+- **Now and then.** PHRASES with CHANCE at 30%.
+
+### What is caught
+
+| Control | What it does |
+|---|---|
+| **LAST WORD / LAST HIT / JUST NOW** | LAST WORD listens back up to 3 seconds for the last held syllable, so a late press still catches it, in rhythm. LAST HIT does the same with drums. JUST NOW takes exactly what came before. (HITS on this track always takes the hit itself.) |
+| **UP TO** | The longest piece that is taken. A hit is also cut where the next one falls, and to leave room for its own first repetition. |
+| **ON BEAT** (in WORD) | The first repetition waits for the song's grid. Off: it keeps the rhythm of the word. |
 | **LEVEL** | How loud PLAY and HEAR IT are. The track does not change. |
 
 For the repetitions alone, on a bus with effects of their own, use a send and turn **MIX** fully right.
 
-Every setting can be automated except the drawn melody (that is saved with the song). Presets and
+Every setting can be automated except what is drawn in ECHO: melody, volume and rhythm (they are saved with the song). Presets and
 colours are shared by every host on the computer.
 
 ### What differs from the website, and why
 
 - The **tempo** is the host's.
+- The song's **KEY** is found by listening as it plays: after a few seconds, and better after more. What was heard is
+  saved with the song.
 - No **WAITS**: a running track cannot pause for the cascade. Presets that use it get STOPS.
 - No LOAD, RECORD or EXPORT: the host does those.
 - A cascade keeps the settings it was caught with. MIX is the exception: it acts at once.
 - The first repetition comes at least 5 ms after CATCH. If its moment in the rhythm has already passed,
-  the cascade starts one step later. HOLD has no such limit.
+  the cascade starts one step later. HOLD has no such limit, and BARS knows beforehand.
+- With catches in quick succession (every hit of a fast pattern), the window shows about two a second. All are heard.
 
 ## Install it
 

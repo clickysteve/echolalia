@@ -14,7 +14,7 @@ class EcholaliaProcessor final : public juce::AudioProcessor, private juce::Audi
   ~EcholaliaProcessor() override;
 
   /** The plugin's own settings, next to the engine's. */
-  enum Extra { catchIt, hold, find, longest, beat, extraCount };
+  enum Extra { catchIt, hold, find, longest, beat, listen, when, source, gap, sens, which, every, bars, onBeat, chance, lasts, fill, overlap, extraCount };
   static const char* const extraIds[extraCount];
 
   echolalia::Live live;
@@ -25,13 +25,17 @@ class EcholaliaProcessor final : public juce::AudioProcessor, private juce::Audi
   juce::RangedAudioParameter* param(int index) const { return own[size_t(index)]; }
   juce::RangedAudioParameter* extra(int index) const { return extras[size_t(index)]; }
   static double valueOf(const juce::RangedAudioParameter* p) { return p->convertFrom0to1(p->getValue()); }
-  double custom(int i) const { return melody[size_t(i)].load(); }
-  void setCustom(int i, double st);
+  /** The settings that every repetition has one of (melody, volume, steps), numbered from 0. Too many for host parameters. */
+  static constexpr int kLaneValues = echolalia::kValueCount - echolalia::kParamCount;
+  double lane(int i) const { return lanes[size_t(i)].load(); }
+  void setLane(int i, double v);
   /** False when the host does not say: then the interface may set it. */
   std::atomic<bool> hostTempo{false};
   /** its own, for when the host has none */
   std::atomic<double> bpm{120};
   std::atomic<double> hostBpm{120};
+  /** the host has given it another track to listen to */
+  std::atomic<bool> sideThere{false};
   /** somebody is looking: render the picture */
   std::atomic<bool> watched{false};
   /** what the interface wants to find again (which preset was chosen) */
@@ -67,7 +71,7 @@ class EcholaliaProcessor final : public juce::AudioProcessor, private juce::Audi
 
   std::array<juce::RangedAudioParameter*, echolalia::kParamCount> own{};
   std::array<juce::RangedAudioParameter*, extraCount> extras{};
-  std::array<std::atomic<double>, echolalia::kMaxRepeats> melody{};
+  std::array<std::atomic<double>, size_t(kLaneValues)> lanes{};
   std::atomic<int> pressed{0};
   std::atomic<bool> down{false};
 

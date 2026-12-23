@@ -10,6 +10,11 @@ namespace echolalia {
 
 double stepSeconds(const Params& p) { return p.sync ? (60 / p.bpm) * kDivisions[p.division] : p.ms / 1000; }
 
+double firstGap(const Params& p) {
+  const int first = kRhythms[p.rhythm].steps[0];
+  return stepSeconds(p) * (first + (first % 2 ? p.swing / 200 : 0));
+}
+
 std::vector<double> onsets(const Params& p, int count) {
   std::vector<double> out;
   const RhythmSteps& r = kRhythms[p.rhythm];

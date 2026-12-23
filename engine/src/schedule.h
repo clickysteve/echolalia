@@ -70,6 +70,8 @@ struct Plan {
 
 /** The gap between repetitions, in seconds. */
 double stepSeconds(const Params& p);
+/** From what is repeated to its first repetition, in seconds (counted from its start). */
+double firstGap(const Params& p);
 /**
  * Onsets of `count` repetitions in seconds after the anchor, plus the one after the last (where the
  * bar "resolves"). The fragment itself is on the beat; RHYTHM counts steps from there, and SWING

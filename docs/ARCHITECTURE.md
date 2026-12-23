@@ -67,7 +67,9 @@ The original is only ever read.
 `Live` (`engine/src/live.h`) has three sides, each on its own thread:
 
 - **The audio thread** writes what it hears into a ring of 12 seconds and mixes what is ready. It never waits
-  and never allocates. On CATCH it only leaves a note of when, and with which settings.
+  and never allocates. It also follows phrases, hits and bar lines (`triggers.h`: `PhraseEar`, `HitEar`), in steps of 3 ms
+  counted in samples, so the host's buffer size makes no difference. On a catch, its own or a finger's, it only leaves a
+  note of when, and with which settings.
 - **A background thread** picks up the note, copies the last 6 seconds, finds the word, plans the cascade and
   hands it over *before* it is rendered. Then it renders one repetition at a time, always the one that is
   due first (`Cascade::ready` says how much is finished). So the first note only waits for itself.
@@ -76,6 +78,7 @@ The original is only ever read.
 When a repetition is not ready in time it fades in late, or is left out, and the rest stays in rhythm. In a
 bounce the audio thread does the rendering itself, so nothing is ever late. Both give the same samples, and
 a test holds them to it. With HOLD the cascade is rendered beforehand, whenever a setting changes.
+The background thread also counts the notes of what it hears, two seconds at a time, for the key of the song.
 
 ## What comes from Slop Factory Core
 

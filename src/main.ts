@@ -3,7 +3,7 @@ import './ui/style.css';
 import { fileName, slug } from '@slopfactory/core/export';
 import { decodeSample } from '@slopfactory/core/sampler';
 import { App, type Change, type Listen } from './app/app';
-import { Host } from './app/host';
+import { Host, type Extras } from './app/host';
 import { keepSource, loadSession, saveSession, storedSource } from './app/session';
 import type { ExportWhat } from './audio/protocol';
 import { LivePlayer } from './audio/live';
@@ -23,10 +23,12 @@ import { PresetsPanel } from './ui/presetsPanel';
 import { installTooltips } from './ui/tooltip';
 import { isTransportKey } from './ui/transportKey';
 import { WaveView } from './ui/waveView';
+import { WhenPanel } from './ui/whenPanel';
 import { Button, MWindow, NumBox, typing } from './ui/widgets';
 
 const W = 880;
-const H = 470;
+/** the plugin has one more window */
+const EXTRA_H = 64;
 const REPO = 'https://github.com/clickysteve/echolalia';
 const MB = 1024 * 1024;
 const LIMITS = { maxBytes: 250 * MB, maxSeconds: 600 };
@@ -36,7 +38,10 @@ const DRUMS_NAME = 'Two bars (demo)';
 await boot(engineBytes());
 /** null on the web */
 const host = await Host.connect();
-const GREETING = host ? 'Sing. Press CATCH at the end of a word.' : 'Pick the end of a word. Press Space.';
+const H = 470 + (host ? EXTRA_H : 0);
+/** where the windows under WORD begin */
+const BELOW = H - 297;
+const GREETING = host ? 'Sing. It listens, and WHEN says what for.' : 'Pick the end of a word. Press Space.';
 
 // ------------------------------------------------------------------ screen
 const palettes = new Palettes();
@@ -91,7 +96,7 @@ let sourceId: string | null = null;
 let loading = 0;
 
 function show(audio: Audio, name: string, selection?: Fragment): void {
-  app.load(audio, name, selection);
+  app.load(audio, name, selection, !!host);
   document.title = `${name} · ECHOLALIA`;
 }
 
@@ -280,16 +285,18 @@ else {
 }
 /** Where the page loads and records, the plugin catches. */
 function catchControls(h: Host): void {
+  let wasDeaf = false;
   const catchButton = tool(5, 70, 'CATCH', 'Take the end of the word that was just sung, and set its cascade off. The host can press it too: automate CATCH, or send any MIDI note. Key: C', (e) => press(h, e));
   const hold = tool(78, 40, 'HOLD', 'Keep this word: from now on every CATCH says it again, at once. It is saved with the song. Key: H', () => h.setExtra('hold', !h.extras.hold));
   const what = new GemSelect(word.body, [121, 4, 70, 16], {
     label: 'What to catch',
-    tip: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. JUST NOW takes exactly what came before the press.',
+    tip: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. LAST HIT does that with drums. JUST NOW takes exactly what came before.',
     options: [
       { value: 'word', label: 'LAST WORD' },
+      { value: 'hit', label: 'LAST HIT' },
       { value: 'now', label: 'JUST NOW' },
     ],
-    onChange: (v) => h.setExtra('justNow', v === 'now'),
+    onChange: (v) => h.setExtra('find', v as Extras['find']),
   });
   el('div', 'label', word.body, [620, 8], 'UP TO');
   const longest = new NumBox(word.body, [647, 4, 46, 16], { label: 'Longest catch', tip: 'The longest piece that CATCH takes, in milliseconds. Drag or type.', min: 20, max: 2000, pxPerUnit: 1, get: () => Math.round(h.extras.longest), set: (v) => h.setExtra('longest', v), format: (v) => `${v} ms` });
@@ -298,11 +305,16 @@ function catchControls(h: Host): void {
     const { extras } = h;
     catchButton.text = extras.hold ? 'SAY IT' : 'CATCH';
     hold.on = extras.hold;
-    what.value = extras.justNow ? 'now' : 'word';
-    what.el.classList.toggle('off', extras.hold);
+    what.value = extras.find;
+    // a hit on this track is itself what is caught
+    what.el.classList.toggle('off', extras.hold || (extras.listen && extras.when === 'hits' && extras.source === 'track'));
     longest.update();
     beat.on = extras.beat;
     time.update();
+    when?.update();
+    const deaf = extras.listen && extras.source === 'side' && (extras.when === 'phrases' || extras.when === 'hits') && !h.sidechain;
+    if (deaf && !wasDeaf) say('Nothing is connected to the sidechain yet: choose a track for it in the host.', 12);
+    wasDeaf = deaf;
   };
 }
 /** Down and up again, like the button it is: the host may be recording it. */
@@ -362,7 +374,8 @@ function audition(): void {
 }
 
 // ------------------------------------------------------------------ the other windows
-const echoWin = new MWindow(screen, { title: 'ECHO', role: 'cascade', x: 4, y: 173, w: 640, h: 158 });
+const when = host && new WhenPanel(screen, [4, 173, 872, 60], host);
+const echoWin = new MWindow(screen, { title: 'ECHO', role: 'cascade', x: 4, y: BELOW, w: 640, h: 158 });
 const facts = el('div', 'facts', echoWin.el);
 const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
 const modes = ([
@@ -375,11 +388,11 @@ function draw(mode: DrawMode): void {
   for (const m of modes) m.button.on = m.mode === mode;
 }
 draw('pitch');
-const presets = new PresetsPanel(screen, [648, 173, 228, 158], app, (m) => say(m, 10));
-const time = new TimePanel(screen, [222, 335, 206, 131], app, { findTempo: () => void findTempo(), hostTempo: () => !!host?.hostTempo });
-const pitch = new PitchPanel(screen, [4, 335, 214, 131], app);
-const out = new OutPanel(screen, [648, 335, 228, 131], app, { exportDialog: host ? null : () => void exportDialog() });
-const panels = [pitch, time, new ShapePanel(screen, [432, 335, 212, 131], app), out];
+const presets = new PresetsPanel(screen, [648, BELOW, 228, 158], app, (m) => say(m, 10));
+const time = new TimePanel(screen, [222, H - 135, 206, 131], app, { findTempo: host ? null : () => void findTempo(), hostTempo: () => !!host?.hostTempo });
+const pitch = new PitchPanel(screen, [4, H - 135, 214, 131], app);
+const out = new OutPanel(screen, [648, H - 135, 228, 131], app, { exportDialog: host ? null : () => void exportDialog() });
+const panels = [pitch, time, new ShapePanel(screen, [432, H - 135, 212, 131], app), out];
 palettes.onChange = () => {
   for (const v of [wave, echo, out]) v.repaint();
 };
@@ -552,12 +565,12 @@ function about(): void {
   );
 }
 const HOW_TO_CATCH = `<b>How to</b><br>
-    1. Play the track. At the end of a word, press CATCH: its last vowel is taken, and the cascade follows in time.<br>
-    2. The host can press it for you: automate CATCH, or send the plugin any MIDI note.<br>
-    3. The word stays here to work on. Press PLAY to loop it while you change things, step through ◀ ENDINGS ▶, or drag across the waveform.<br>
-    4. HOLD keeps this word. Every CATCH then says it again at once, and it is saved with the song.<br>
+    1. Play the track. When a phrase ends, its last vowel is taken, and the cascade follows in time until the singer is back.<br>
+    2. WHEN says what sets it off: the end of PHRASES, drum HITS (all, or only the snare), the BARS of the song, or only you, BY HAND. CATCH works in all of them. So do its automation, and any MIDI note.<br>
+    3. A snare can set off the voice: put the plugin on the voice, send the snare to its sidechain, choose HITS and LISTEN TO: SIDECHAIN.<br>
+    4. HOLD keeps this word and says it every time. It is saved with the song. It is also how to work on one word in peace: press PLAY to loop it.<br>
     5. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br><br>
-    Set KEY to the key of the song and the scales stay in it, whichever note was sung. The tempo comes from the host.<br>
+    The tempo comes from the host. KEY is found by listening for a while, or set it yourself.<br>
     For the repetitions alone, on a bus of their own, turn MIX all the way to the right.`;
 function help(): void {
   void openDialog(
@@ -714,7 +727,7 @@ if (host) {
     params: (p) => app.adopt(p),
     take: (audio, name, selection) => {
       show(audio, name, clampFragment(selection, audio.channels[0]!.length, audio.sampleRate));
-      if (name !== DEMO_NAME) say('Caught. Change what you like, then press PLAY; HOLD keeps this word.', 8);
+      if (name !== DEMO_NAME && !(host.extras.listen && host.extras.when !== 'hand')) say('Caught. Change what you like, then press PLAY; HOLD keeps this word.', 8);
     },
     extras: () => updateExtras(),
     session: (id) => {
@@ -733,6 +746,7 @@ function frame(): void {
   wave.draw();
   echo.draw();
   out.draw();
+  when?.draw();
   if (recorder && recordButton) recordButton.text = `STOP ${recorder.seconds.toFixed(1)}`;
   requestAnimationFrame(frame);
 }

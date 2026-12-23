@@ -40,6 +40,8 @@ export class App {
   endings: Fragment[] = [];
   listen: Listen = 'words';
   private hits: Hit[] | null = null;
+  /** WORDS found nothing, so it looks for hits: until the next recording */
+  private fellBack = false;
   looping = true;
   /** source frame PLAY starts from when not looping */
   cursor = 0;
@@ -97,25 +99,34 @@ export class App {
 
   // ---------------------------------------------------------------- source
 
-  load(audio: Audio, name: string, selection?: Fragment): void {
+  /** `goesOn`: the next catch from the same track, so the settings can still be undone. */
+  load(audio: Audio, name: string, selection?: Fragment, goesOn = false): void {
+    if (this.fellBack) this.listen = 'words';
+    this.fellBack = false;
     this.source = audio;
     this.name = name;
     this.rendered = null;
     this.auditioning = false;
     this.playWhenReady = false;
     this.cursor = 0;
-    this.undos = [];
-    this.redos = [];
     this.hits = null;
     this.endings = this.suggestions();
     // nobody sings on it, but something is struck
     if (!this.endings.length && this.listen === 'words' && this.allHits().length) {
       this.listen = 'hits';
+      this.fellBack = true;
       this.endings = this.suggestions();
     }
     const held = this.likeliest();
     const quarter = Math.round(0.25 * audio.sampleRate);
     this.selection = clampFragment(selection ?? held ?? { start: this.frames - quarter, end: this.frames }, this.frames, audio.sampleRate);
+    // what was selected in the last one means nothing in this one
+    const settled = (list: Snapshot[]): Snapshot[] => {
+      const next = (i: number): Snapshot => list[i + 1] ?? this.snapshot();
+      return goesOn ? list.filter((u, i) => u.params !== next(i).params || u.preset !== next(i).preset).map((u) => ({ ...u, selection: this.selection })) : [];
+    };
+    this.undos = settled(this.undos);
+    this.redos = settled(this.redos);
     this.live.setSource(audio);
     this.renderer.setSource(audio);
     this.render();
@@ -140,6 +151,7 @@ export class App {
 
   /** Listen for something else, and pick the likeliest place. Returns how many there are. */
   setListen(listen: Listen): number {
+    this.fellBack = false;
     this.listen = listen;
     this.endings = this.suggestions();
     const f = this.likeliest();

@@ -880,3 +880,8 @@ canvas:focus-visible {
   width: 6px;
   height: 6px;
 }
+
+/* WHEN: lit while something is heard */
+.lamp.lit {
+  background: var(--activity);
+}

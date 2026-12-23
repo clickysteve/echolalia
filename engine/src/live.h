@@ -1,7 +1,7 @@
 /**
  * ECHOLALIA on a running track (the plugin). It always remembers the last few seconds. "Catch"
  * takes the end of the word that was just sung, and its cascade follows in time, mixed with the
- * track as it goes on.
+ * track as it goes on. A finger can say when, or it finds the moment by itself (triggers.h).
  *
  * Three sides, each on its own thread:
  *   the audio thread      process(): never waits, never allocates
@@ -15,7 +15,9 @@
 #include <mutex>
 #include <string>
 
+#include "listen.h"
 #include "player.h"
+#include "triggers.h"
 
 namespace echolalia {
 
@@ -49,12 +51,37 @@ struct LiveSettings {
   Params params;
   /** say the same fragment every time, instead of catching a new one */
   bool hold = false;
-  /** catch the held end of the last word; false: whatever came just before */
-  bool word = true;
+  /** the held end of the last word, the last drum hit, or whatever came just before */
+  Find find = Find::word;
   /** ms: the longest fragment to catch */
   double longest = 240;
   /** the first repetition waits for the host's grid */
   bool beat = false;
+
+  /** catch by itself, `when` says */
+  bool listen = false;
+  When when = When::phrases;
+  /** listen to the sidechain instead of the track */
+  bool side = false;
+  /** PHRASES: ms of quiet that end one */
+  double gap = 200;
+  /** 0..100: how quiet a sound still counts */
+  double sens = 50;
+  /** HITS: which ones */
+  Which which = Which::any;
+  /** PHRASES and HITS: only every so many */
+  int every = 1;
+  /** BARS: how often (index into kBars), and on which beat, from 1 */
+  int bars = 2;
+  int on = 1;
+  /** %: how many of those moments it takes */
+  double chance = 100;
+
+  Lasts lasts = Lasts::asSet;
+  /** FILL: for how long (index into kBars) */
+  int fill = 2;
+  /** a new cascade leaves the old one alone */
+  bool overlap = false;
 };
 
 /** Where the host is at the start of a block. */
@@ -63,6 +90,10 @@ struct Clock {
   /** quarter notes */
   double ppq = 0;
   double bpm = 120;
+  /** where the current bar began, and how long bars and beats are, in quarter notes */
+  double barAt = 0;
+  double bar = 4;
+  double beat = 1;
 };
 
 /** What has been caught (or restored, or the demo). */
@@ -72,6 +103,9 @@ struct Take {
   std::string name;
   /** changes with every new take */
   int id = 0;
+  /** the key of the song it is from, once somebody has worked that out */
+  std::optional<Key> song;
+  bool songKnown = false;
 };
 
 /** The cascade of the current take with the current settings: for the picture, for PLAY and for HOLD. */
@@ -91,8 +125,8 @@ class Live {
   void prepare(double sampleRate, int channels);
   double sampleRate() const { return rate; }
 
-  /** In place. `catches`: frames in this block at which to catch. `wait`: a bounce, so render at once. */
-  void process(float* L, float* R, int n, const LiveSettings& s, const Clock& clock, const int* catches, int count, bool wait);
+  /** In place. `catches`: frames in this block at which to catch. `wait`: a bounce, so render at once. `side`: the sidechain, if any. */
+  void process(float* L, float* R, int n, const LiveSettings& s, const Clock& clock, const int* catches, int count, bool wait, const float* side = nullptr);
   /** Silence everything that is sounding. Audio thread. */
   void quiet();
 
@@ -104,7 +138,12 @@ class Live {
   Take take() const;
   /** `id` guards against choosing in a take that has just been replaced; 0 for any. */
   void select(Fragment f, int id = 0);
-  void setTake(std::shared_ptr<const Audio> audio, Fragment selection, std::string name);
+  /** `song`: its key, if that is known already (even as "not sure"). */
+  void setTake(std::shared_ptr<const Audio> audio, Fragment selection, std::string name, std::optional<std::optional<Key>> song = std::nullopt);
+  /** What has been heard of the song's notes: one voice by itself, then mixtures. Saved with the song. */
+  using Heard = std::array<NoteCount, 2>;
+  Heard heard() const;
+  void setHeard(const Heard& h);
   /** Ask for a Picture; its `serial` says when it is the one. */
   void ask(int serial) { serialWanted.store(serial); }
   std::shared_ptr<const Picture> picture() const;
@@ -122,12 +161,25 @@ class Live {
   std::atomic<int> sounding{-1};
   std::atomic<int> soundingTake{0};
   std::atomic<float> level{0};
+  /** it hears something: a phrase, or just now a hit, or a bar line */
+  std::atomic<bool> hears{false};
 
  private:
   struct Trigger {
     int64_t at = 0;
     LiveSettings s;
     Clock clock;
+    /** by itself: when there is nothing to catch, it lets it be */
+    bool own = false;
+    /** the moment that set it off (a hit is caught only when it is over) */
+    int64_t cause = 0;
+    /** exactly this much, if given */
+    int64_t from = -1, to = -1;
+    /** the phrase ended here, and what was caught must be no older than this */
+    int64_t end = -1, since = INT64_MIN;
+    /** when the first repetition should come, if not in the rhythm of what was caught; `exact`: then or at once */
+    int64_t natural = -1;
+    bool exact = false;
   };
   struct Sounding {
     std::shared_ptr<const Cascade> cascade;
@@ -135,6 +187,13 @@ class Live {
     int64_t at = 0;
     int take = 0;
     int64_t stopAt = INT64_MAX;
+    int64_t cause = 0;
+    Lasts lasts = Lasts::asSet;
+    bool overlap = false;
+    /** FILL: the next round has been started */
+    bool followed = false;
+    /** stops in an instant, where TAILS are cut */
+    bool sharp = false;
     float gate = 0, lastL = 0, lastR = 0;
   };
   struct Job {
@@ -157,6 +216,13 @@ class Live {
 
   bool step(const std::function<LiveSettings()>& settings, bool watched);
   int64_t onset(const Trigger& t, int64_t natural, bool lead) const;
+  Sounding arrange(const Trigger& t, std::shared_ptr<const Cascade> c, int64_t natural, bool lead, int take) const;
+  void listen(const float* l, const float* r, const float* side, int n, int64_t at, const LiveSettings& s, const Clock& clock);
+  void onBars(int n, int64_t at, const LiveSettings& s, const Clock& clock);
+  void onHit(int64_t start, int64_t moment, const LiveSettings& s, const Clock& clock);
+  bool chosen(const LiveSettings& s, const Clock& clock, int64_t back);
+  void returned(int64_t at);
+  bool overhear();
   void trigger(const Trigger& t);
   void start(Sounding s);
   void mix(float* L, float* R, int n, const LiveSettings& s);
@@ -187,6 +253,20 @@ class Live {
   Sounding slots[kSlots];
   ProgramPlayer player;
   std::shared_ptr<const Audio> playerAudio;
+  HopLevels trackSteps, sideSteps;
+  PhraseEar trackPhrase, sidePhrase;
+  HitEar hits;
+  struct Hit {
+    bool there = false, known = false;
+    int64_t start = 0;
+  } hit;
+  int64_t hitAt = INT64_MIN / 2;
+  /** which phrase or hit this is, since the song started */
+  int turn = 0;
+  double nextPpq = 0, lastBar = -1e18;
+  bool rolling = false;
+  /** the singer came back, or the next hit fell */
+  int64_t returnedAt = INT64_MIN;
   float dry = 1, wet = 1, duck = 1, limit = 0, monitorNow = 0;
 
   // the audio thread only tries this one
@@ -199,6 +279,9 @@ class Live {
   std::atomic<int> urgent{0};
   std::shared_ptr<FragmentVoices> voices;
   int voicesTake = 0;
+  std::optional<Key> voicesSong;
+  /** the song's key has been listened for up to here */
+  int64_t overheard = 0;
   std::vector<Job> jobs;
   std::mutex keepLock;
   /** everything the audio thread may hold stays here until it has let go */
@@ -206,6 +289,7 @@ class Live {
 
   mutable std::mutex state;
   Take current;
+  Heard notes;
   std::shared_ptr<const Picture> latest;
   std::atomic<int> serialWanted{0};
 };

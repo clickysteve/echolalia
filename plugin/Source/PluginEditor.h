@@ -39,6 +39,7 @@ class EcholaliaEditor final : public juce::AudioProcessorEditor, private juce::T
   std::vector<double> known;
   int knownLoads = 0;
   int knownTake = 0;
+  juce::uint32 tookAt = 0;
   std::shared_ptr<const echolalia::Picture> knownPicture;
   juce::String knownTransport;
 

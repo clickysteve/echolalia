@@ -23,6 +23,8 @@ struct Head final : juce::AudioPlayHead {
   }
 };
 
+void set(EcholaliaProcessor& p, EcholaliaProcessor::Extra e, double v) { p.extra(e)->setValueNotifyingHost(p.extra(e)->convertTo0to1(float(v))); }
+
 /** Plays the demo voice into it and returns how much louder it became after `from` seconds. */
 double added(EcholaliaProcessor& p, int channels, int block, double from, const std::function<void(double, juce::MidiBuffer&)>& each) {
   const double sr = 48000;
@@ -61,8 +63,10 @@ int main() {
   for (const int channels : {1, 2})
     for (const int block : {37, 512, 4096}) {
       EcholaliaProcessor p;
+      set(p, EcholaliaProcessor::listen, 0);
       check(added(p, channels, block, 0, [](double, juce::MidiBuffer&) {}) == 0, "nothing caught: the track is untouched");
       EcholaliaProcessor q;
+      set(q, EcholaliaProcessor::listen, 0);
       bool on = false;
       const double e = added(q, channels, block, 2.95, [&](double t, juce::MidiBuffer&) {
         if (t >= 2.95 && !on) {
@@ -72,12 +76,15 @@ int main() {
       });
       check(e > 10 && q.live.take().name == "Caught", "CATCH by automation");
       EcholaliaProcessor r;
+      set(r, EcholaliaProcessor::listen, 0);
       bool sent = false;
       const double m = added(r, channels, block, 2.95, [&](double t, juce::MidiBuffer& midi) {
         if (t >= 2.95 && !sent) midi.addEvent(juce::MidiMessage::noteOn(1, 60, 1.f), block / 2);
         sent = sent || t >= 2.95;
       });
       check(m > 10 && r.live.take().name == "Caught", "CATCH by a MIDI note");
+      EcholaliaProcessor own;
+      check(added(own, channels, block, 0, [](double, juce::MidiBuffer&) {}) > 10 && own.live.take().id == 4 && own.live.take().name == "Caught", "as it comes, it repeats the end of both phrases by itself");
     }
   {
     EcholaliaProcessor p;
@@ -85,6 +92,47 @@ int main() {
     p.setPlayHead(&head);
     added(p, 2, 512, 0, [](double, juce::MidiBuffer&) {});
     check(p.hostTempo && std::abs(p.settings().params.bpm - 90) < 1e-9, "the tempo is the host's");
+  }
+  // a snare on the sidechain sets off what the track is playing
+  for (const bool wide : {true, false}) {
+    EcholaliaProcessor p;
+    auto layout = p.getBusesLayout();
+    const auto one = wide ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono();
+    layout.inputBuses.getReference(0) = one;
+    layout.inputBuses.getReference(1) = one;
+    layout.outputBuses.getReference(0) = juce::AudioChannelSet::stereo();
+    check(p.setBusesLayout(layout), "a sidechain can be connected");
+    p.setRateAndBufferSizeDetails(48000, 700);
+    p.setNonRealtime(true);
+    set(p, EcholaliaProcessor::when, 1);
+    set(p, EcholaliaProcessor::which, 2);
+    set(p, EcholaliaProcessor::source, 1);
+    set(p, EcholaliaProcessor::find, 2);
+    p.prepareToPlay(48000, 700);
+    const Buffer drums = demoDrums(48000);
+    const Buffer voice = demoVoice(48000);
+    const int width = wide ? 2 : 1;
+    double e = 0;
+    bool clean = true;
+    for (int at = 0; at + 700 <= int(std::min(drums.size(), voice.size())); at += 700) {
+      juce::AudioBuffer<float> b(juce::jmax(2, 2 * width), 700);
+      for (int c = 0; c < width; c++) {
+        b.copyFrom(c, 0, voice.data() + at, 700);
+        b.copyFrom(width + c, 0, drums.data() + at, 700);
+      }
+      juce::MidiBuffer midi;
+      p.processBlock(b, midi);
+      // where it is not under an output, the host's own memory
+      if (wide)
+        for (int i = 0; i < 700; i++) clean = clean && juce::exactlyEqual(b.getSample(3, i), drums[size_t(at + i)]);
+      for (int i = 0; i < 700; i++) {
+        const double d = b.getSample(1, i) - voice[size_t(at + i)];
+        // the first snare falls at 0.6 s
+        if (at + i < 28000) clean = clean && std::abs(d) < 1e-6;
+        else e += d * d;
+      }
+    }
+    check(clean && e > 5 && p.sideThere && p.live.take().id >= 3, "and is heard only as a signal");
   }
   {
     // a song is saved and opened again
@@ -99,27 +147,36 @@ int main() {
     const auto set = [&](const char* id, double v) { a.param(paramIndex(id))->setValueNotifyingHost(a.param(paramIndex(id))->convertTo0to1(float(v))); };
     set("decay", 33);
     set("pattern", 3);
-    set("key", 14);
-    a.setCustom(2, -7);
+    set("key", 13);
+    a.setLane(2, -7);
+    a.setLane(kMaxRepeats + 1, 55);
+    a.setLane(2 * kMaxRepeats + 3, 2);
+    ::set(a, EcholaliaProcessor::when, 1);
+    ::set(a, EcholaliaProcessor::which, 2);
+    ::set(a, EcholaliaProcessor::fill, 3);
+    ::set(a, EcholaliaProcessor::chance, 70);
     a.session = "preset";
     juce::MemoryBlock without;
     a.getStateInformation(without);
     a.extra(EcholaliaProcessor::hold)->setValueNotifyingHost(1);
     juce::MemoryBlock state;
     a.getStateInformation(state);
-    check(without.getSize() < 4000 && state.getSize() > 50000, "a held word is saved with the song, another one is not");
+    check(without.getSize() < 6000 && state.getSize() > 50000, "a held word is saved with the song, another one is not");
     EcholaliaProcessor b;
     b.prepareToPlay(48000, 512);
     b.setStateInformation(state.getData(), int(state.getSize()));
     const auto s = b.settings();
-    check(s.params.decay == 33 && s.params.pattern == Pattern::custom && s.params.key == 14 && s.params.custom[2] == -7 && s.hold && b.session == "preset", "settings come back");
+    check(s.params.decay == 33 && s.params.pattern == Pattern::custom && s.params.key == 13 && s.params.custom[2] == -7 && s.params.levels[0] == 100 && s.params.levels[1] == 55 && s.params.steps[3] == Step::rest && s.hold && b.session == "preset", "settings come back");
+    check(s.when == When::hits && s.which == Which::snare && s.fill == 3 && std::abs(s.chance - 70) < 0.01 && b.live.heard()[0].notes[9] > 0 && std::abs(b.live.heard()[0].notes[9] - a.live.heard()[0].notes[9]) < 0.001, "and so do WHEN and what was heard of the song");
     // saved while CATCH was down: it comes back down, without catching
     EcholaliaProcessor c;
     c.prepareToPlay(48000, 512);
+    ::set(c, EcholaliaProcessor::listen, 0);
     c.extra(EcholaliaProcessor::catchIt)->setValueNotifyingHost(1);
     juce::MemoryBlock pressed;
     c.getStateInformation(pressed);
     EcholaliaProcessor d;
+    ::set(d, EcholaliaProcessor::listen, 0);
     const double e = added(d, 1, 512, 0, [&](double t, juce::MidiBuffer&) {
       if (t > 2.95 && d.loads == 0) d.setStateInformation(pressed.getData(), int(pressed.getSize()));
     });

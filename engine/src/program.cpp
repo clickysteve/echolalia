@@ -69,8 +69,13 @@ Fragment sourceWindow(const Program& prog, int from, int n) {
   return w;
 }
 
+static int roundOf(const Params& p, double sampleRate) {
+  const std::vector<double> t = onsets(p, p.repeats);
+  return std::max(1, int(roundHalfUp(std::min(kMaxCascadeSeconds, t.back() - t.front()) * sampleRate)));
+}
+
 Cascade::Cascade(std::shared_ptr<FragmentVoices> v, int sourceFrames, const Params& p, std::optional<Key> song)
-    : params(p), plan(planCascade(sourceFrames, v->sampleRate, v->fragment, p, {v->note(), song})), method(v->method(p)), voices(std::move(v)), character(p.character, plan.sampleRate) {
+    : params(p), plan(planCascade(sourceFrames, v->sampleRate, v->fragment, p, {v->note(), song})), method(v->method(p)), round(roundOf(p, plan.sampleRate)), voices(std::move(v)), character(p.character, plan.sampleRate) {
   program.total = plan.total;
   program.dry = plan.dry;
   program.duck = plan.duck;
