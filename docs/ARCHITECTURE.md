@@ -44,10 +44,11 @@ EchoParams ─► planCascade ─► Plan ─► FragmentVoices ─► renderCas
 ```
 
 - **`EchoParams`** (`src/engine/params.ts`, and `Params` in C++): every setting, flat and serialisable, with a table of ranges.
-  `repairParams` makes a valid set out of anything, so old or damaged presets still load. Saved
-  settings carry a version (`app/session.ts`); `migrateMelody` keeps the melodies of the first one.
+  `repairParams` makes a valid set out of anything, so old or damaged presets still load.
 - **`Plan`** (`schedule`): when, how long, what pitch, how loud, where. Only arithmetic. The
   ECHO window draws it.
+- **`Tuning`** (`pitch`): the fragment's note and the song's key, which `listen` finds. Without it, scales
+  start on the fragment.
 - **`FragmentVoices`** (`voice`): one fragment at any pitch, cached. Changing the decay does
   no DSP; changing one note re-pitches one note.
 - **`Program`** (`program`): the finished cascade, and which parts of the original play when.
@@ -86,7 +87,7 @@ a test holds them to it. With HOLD the cascade is rendered beforehand, whenever 
 | `snapToZeroCrossing` | SNAP |
 | `IndexedDbSampleStore`, `sampleFromBytes` | Keeping the last recording |
 | `encodeWav16`, `fileName`, `slug` | Export |
-| palette module | Colours, shared with the other apps |
+| palette module | Colours, shared with the other apps. `ui/palettes.ts` adds a role for each window and for low and high notes, and the palettes that use them |
 
 CHARACTER is Core's output FX, ported to C++ (`engine/src/character.cpp`); a test compares the two.
 
@@ -102,6 +103,5 @@ Other run-time dependencies: the two fonts. For development: Vite, TypeScript, V
 
 ## Left for later
 
-Several cascades on one recording, preset files, tempo detection. In the plugin: a held MIDI key as a
-repetition (`pitched(semitones, …)` does not care where a pitch comes from), and catching word endings by
-itself.
+Several cascades on one recording, preset files. In the plugin: a held MIDI key as a repetition
+(`pitched(semitones, …)` does not care where a pitch comes from).

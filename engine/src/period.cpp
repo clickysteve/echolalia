@@ -92,7 +92,9 @@ PeriodTrack trackPeriods(const Buffer& x, double sampleRate) {
     int best = -1;
     if (least < kClear) {
       best = lagMin;
-      while (best < lagMax && !(d[size_t(best)] <= least + 0.1 && d[size_t(best)] <= d[size_t(best) + 1])) best++;
+      while (best <= lagMax && !(d[size_t(best)] <= least + 0.1 && d[size_t(best)] <= d[size_t(best) + 1])) best++;
+      // still falling at the longest lag: the pitch is below what is looked for (a kick drum)
+      if (best > lagMax) best = -1;
     }
     if (best > sr / kLow && !hasFundamental(y, from, 2 * win, sr / best, sr)) best = -1;
     energy += e;

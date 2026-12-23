@@ -18,25 +18,31 @@ In the browser: <https://clickysteve.github.io/echolalia/>. In your DAW, on a ru
 ## Use it
 
 1. **LOAD**, **RECORD**, or drop in a recording. (A built-in singer is there when you first open it.)
-   ECHOLALIA listens for held syllables and picks one.
-2. Not the right one? Step through the others with **◀ ENDINGS ▶**, or drag across the waveform.
+   ECHOLALIA listens for held syllables and picks one. For drums, change **WORDS** to **SNARES**,
+   **KICKS**, **HATS** or **ALL HITS**.
+2. Not the right one? Step through the others with **◀ ▶**, or drag across the waveform.
    Drag an edge to trim. **HEAR IT** plays just that piece.
 3. Press **Space**. It loops while you work, and you hear every change as you make it.
 4. Click through the **PRESETS**, then drag the shapes in **ECHO** up and down to write a melody.
-5. **EXPORT** a WAV: everything, or the repetitions alone, lined up with the original.
+5. **EXPORT** a WAV: everything; the repetitions only, starting at the first one; or the repetitions
+   in place, with the silence before them, to line up with the original.
 
 Your recording is never changed, and nothing leaves your browser. The last recording, the settings
 and your own presets are still there when you come back.
 
 | Window | What it does |
 |---|---|
-| **WORD** | The recording and the fragment. The bars underneath are suggested endings; the ticks above are where repetitions land. |
-| **ECHO** | The cascade: time across, pitch up and down, with the name of each note, left and right along the bottom. Paler is quieter. Drag to draw; Shift for tenths of a semitone; double-click to reset a note. |
-| **PRESETS** | Twelve different ideas, and yours. A preset does not change the tempo, the key or the stretch method, which belong to the recording. |
-| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE (further out each time) or CUSTOM; how many notes of the scale each step is; scale. FLIP, DICE, ZERO and IN KEY work on a custom melody. **KEY** is the key of the song: set it and the scale stays in it, whichever note was sung. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
-| **TIME** | How many, how far apart (note lengths at a tempo, or milliseconds), **RUSH** to speed up or slow down, and whether to count from the start of the fragment (keeps its rhythm) or its end. |
-| **SHAPE** | Decay, stereo spread, attack and release, overlapping or cut tails, reverse. |
+| **WORD** | The recording and the fragment. The bars underneath are suggestions (syllable endings, or drum hits); the ticks above are where repetitions land. |
+| **ECHO** | The cascade: time across, pitch up and down, left and right along the bottom. Paler is quieter. **DRAW PITCH**: drag to write a melody; Shift for tenths of a semitone; double-click to reset a note. **DRAW VOLUME**: drag to write the levels; all the way down is a rest. **DRAW RHYTHM**: click a repetition to make it a hold (the note before it goes on), then a rest, then a note again; drag to do several. |
+| **PRESETS** | Different ideas, some of them for drums, and yours. A preset does not change the tempo, the key or the stretch method, which belong to the recording. |
+| **PITCH** | **TAPE** (pitch and speed together) or **STRETCH** (pitch alone). DOWN, UP, ALTERNATE or CUSTOM; how many notes of the scale each step is; a scale, or a chord to make an arpeggio. **KEY** is where the scale starts: SONG listens for the key of the recording, so the notes fit it. **HARMONY** adds a third, fifth, octave or triad. FLIP, DICE, ZERO and IN KEY work on a custom melody. **MOUTH**: does the same mouth sing every note, or does it shrink and grow? |
+| **TIME** | How many, how far apart (note lengths at a tempo, or milliseconds). **FIND** listens for the tempo. **RHYTHM** (tresillo, son clave…) and **SWING**, **RUSH** to speed up or slow down, and whether to count from the start of the fragment (keeps its rhythm) or its end. |
+| **SHAPE** | Volume (FADES, GROWS, SWELLS, DIPS, ACCENTS or DRAWN), stereo spread, attack and release, overlapping or cut tails, reverse. **HUMAN** makes time, level and pitch a little uneven. |
 | **OUT LOUD** | Play, loop, export, and the mix. **UNDER** is what the original does meanwhile: GOES ON, DUCKS, STOPS, or WAITS (the song pauses for the cascade, then carries on). **CHARACTER** ages or crushes the repetitions only. LEVEL is for your ears and does not change the export. |
+
+The **Colours** menu has the palettes (**C** steps through them). *Customise…* changes any colour, one
+for each window and more, and imports and exports palettes, also those of the other Slop Factory apps.
+*Atari* is the original black and white.
 
 Keys are listed under *Help ▸ Keys*. Any number can be dragged, typed or stepped with the arrows.
 
@@ -86,15 +92,16 @@ is a bug in npm 10: use `npx npm@11 install …`.
 - One cascade at a time. For more, export and load the result.
 - STRETCH is cleanest within about an octave. Further is an effect, not a disguise. More in
   [docs/DSP.md](docs/DSP.md#where-it-fails).
+- TAPE cannot make a sound longer: there, a held note only rings on to its own end.
 - CHORD is the slow method: a long fragment with many different notes can take a few seconds the
   first time. ECHO says WORKING IT OUT. Playback carries on with the old settings meanwhile.
 - Recordings up to 10 minutes and 250 MB; fragments from 10 ms to 10 seconds; the first two channels.
 - Compressed files (MP3, M4A, OGG) are decoded by the browser at 44.1 kHz. WAV and AIFF keep their
   own sample rate, and so does the export.
-- The tempo is typed or tapped, and the key is chosen: neither is detected.
-- KEY needs a fragment with one clear note. On a chord or a noise the scale is built on the fragment itself.
-- Drawn melodies, and the presets that are one (Stacked Choir, See-saw, Yodel, Faulty Doll), are kept as
-  drawn. IN KEY moves them into the key.
+- FIND needs something with a beat, between 70 and 180 BPM, that keeps time. It can answer half or
+  double.
+- The key is a good guess from what is in the recording, for the first minute of it. Speech has none.
+- The kind of drum is a guess too: a low tom counts as a kick, and hits at the same moment are one hit.
 - Tested in Chromium only. Drawn for a computer screen: it fits on a phone, but small.
 
 ## Licence

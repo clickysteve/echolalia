@@ -1,7 +1,7 @@
 /**
  * WORD: the recording, and the piece of it to repeat. Drag to select; drag the selection's edges
  * or its middle to adjust it; click it to hear it. The strip under the waveform offers the end of
- * each syllable; the ticks along the top show where the repetitions will land.
+ * each syllable, or each drum hit; the ticks along the top show where the repetitions will land.
  */
 import { snapToZeroCrossing } from '@slopfactory/core/sampler';
 import type { App } from '../app/app';
@@ -274,14 +274,14 @@ export class WaveView {
 
     const endX = this.x(app.frames);
     if (endX < w) {
-      g.fillStyle = s.fill('dim', 'dots');
+      g.fillStyle = s.fill(s.color('dim'), 'dots');
       g.fillRect(endX, TOP, w - endX, bottom - TOP);
       s.dotted(Math.round(endX), TOP, bottom - TOP, true, 'ink', 2);
     }
     g.fillStyle = s.color('fragment');
     g.fillRect(a, TOP, b - a, bottom - TOP);
     const fine = this.per < 1.5;
-    for (const [from, to, role] of [[0, a, 'ink'], [a, b, 'paper'], [b, w, 'ink']] as const) {
+    for (const [from, to, role] of [[0, a, 'accent'], [a, b, 'paper'], [b, w, 'accent']] as const) {
       g.fillStyle = s.color(role);
       for (let x = Math.max(0, from); x < Math.min(w, to, endX); x++) {
         const y0 = Math.round(mid - hi[x]! * this.gain * half);
@@ -299,8 +299,9 @@ export class WaveView {
     // where the repetitions land
     const plan = app.rendered?.plan;
     if (plan) {
-      g.fillStyle = s.color('echo');
       for (const r of plan.reps) {
+        if (r.gain <= 0) continue;
+        g.fillStyle = s.note(r.semitones);
         const f = outputToSource(plan, r.start) ?? (plan.dry.length === 1 ? r.start : null);
         if (f === null) continue;
         const x = Math.round(this.x(f));
@@ -315,7 +316,7 @@ export class WaveView {
       const x0 = Math.round(this.x(f.start));
       const x1 = Math.round(this.x(f.end));
       const chosen = f.start === app.selection.start && f.end === app.selection.end;
-      g.fillStyle = s.fill('fragment', chosen ? 'solid' : 'grey');
+      g.fillStyle = s.fill(s.color('fragment'), chosen ? 'solid' : 'grey');
       g.fillRect(x0, bottom + 3, Math.max(3, x1 - x0), 4);
     }
     if (!app.looping) {

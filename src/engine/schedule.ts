@@ -2,7 +2,8 @@
  * From settings to a plan: when each repetition starts, how long it sounds, its pitch, level and
  * place, and what the original recording does meanwhile. Pure arithmetic in frames; no audio.
  */
-import { MAX_REPEATS, type EchoParams } from './params';
+import { MAX_REPEATS, STEPS, type EchoParams, type Step } from './params';
+import { encodeTuning, UNTUNED, type Tuning } from './pitch';
 import { doubles, engine, scratch } from './wasm';
 
 /** A half-open range of frames in the source. */
@@ -18,7 +19,14 @@ export interface Repetition {
   /** frames it sounds for */
   length: number;
   semitones: number;
+  /** HUMAN: how far off the note it is, in semitones */
+  detune: number;
+  /** other pitches sounding with it */
+  harmony: number[];
   gain: number;
+  step: Step;
+  /** frames that later steps hold it on for */
+  hold: number;
   /** -1 left .. 1 right */
   pan: number;
   reversed: boolean;
@@ -38,8 +46,6 @@ export interface DrySegment {
 export interface Plan {
   sampleRate: number;
   fragment: Fragment;
-  /** the note the fragment is on (MIDI, with cents as a fraction), or null when it has no clear one */
-  sung: number | null;
   reps: Repetition[];
   dry: DrySegment[];
   /** the original turned down while the cascade plays */
@@ -63,6 +69,21 @@ export function onsets(p: EchoParams, count: number): number[] {
   });
 }
 
+/** The level of each repetition, 1 = as loud as the fragment. */
+export function levelsOf(p: EchoParams, count: number): number[] {
+  return scratch((s) => {
+    const out = s.doubles(count);
+    engine().levels!(s.params(p), count, out);
+    return [...doubles(out, count)];
+  });
+}
+/** The levels now, as an editable list in % (what you hear, then its last value to full length). */
+export function toLevels(p: EchoParams): number[] {
+  if (p.volume === 'draw') return [...p.levels];
+  const now = levelsOf(p, p.repeats).map((g) => Math.round(g * 100));
+  return Array.from({ length: MAX_REPEATS }, (_, i) => now[Math.min(i, now.length - 1)]!);
+}
+
 /** Clamp a selection to the source and to the allowed fragment length. */
 export function clampFragment(f: Fragment, frames: number, sampleRate: number): Fragment {
   return scratch((s) => {
@@ -74,15 +95,16 @@ export function clampFragment(f: Fragment, frames: number, sampleRate: number): 
 }
 
 /** Enough numbers for any plan. */
-export const PLAN_SIZE = 12 + 6 * MAX_REPEATS + 1 + 5 * 2;
+const REP_SIZE = 12;
+export const PLAN_SIZE = 11 + REP_SIZE * MAX_REPEATS + 1 + 5 * 2;
 
 /** The engine's `writePlan`, read back. */
 export function decodePlan(v: Float64Array, sampleRate: number): Plan {
-  const [start, end, sung, wetStart, wetEnd, total, ducks, from, to, gain, fade, count] = v as unknown as number[];
-  let at = 12;
+  const [start, end, wetStart, wetEnd, total, ducks, from, to, gain, fade, count] = v as unknown as number[];
+  let at = 11;
   const reps = Array.from({ length: count! }, (_, index): Repetition => {
-    const [s, length, semitones, g, pan, reversed] = v.subarray(at, (at += 6)) as unknown as number[];
-    return { index, start: s!, length: length!, semitones: semitones! + 0, gain: g!, pan: pan! + 0, reversed: reversed === 1 };
+    const [s, length, semitones, detune, voices, a, b, g, step, hold, pan, reversed] = v.subarray(at, (at += REP_SIZE)) as unknown as number[];
+    return { index, start: s!, length: length!, semitones: semitones! + 0, detune: detune!, harmony: [a!, b!].slice(0, voices), gain: g!, step: STEPS[step!]!, hold: hold!, pan: pan! + 0, reversed: reversed === 1 };
   });
   const dry = Array.from({ length: v[at++]! }, (): DrySegment => {
     const [a, src, length, fadeIn, fadeOut] = v.subarray(at, (at += 5)) as unknown as number[];
@@ -91,7 +113,6 @@ export function decodePlan(v: Float64Array, sampleRate: number): Plan {
   return {
     sampleRate,
     fragment: { start: start!, end: end! },
-    sung: Number.isNaN(sung) ? null : sung!,
     reps,
     dry,
     duck: ducks ? { from: from!, to: to!, gain: gain!, fade: fade! } : null,
@@ -101,10 +122,10 @@ export function decodePlan(v: Float64Array, sampleRate: number): Plan {
   };
 }
 
-export function planCascade(sourceFrames: number, sampleRate: number, selection: Fragment, p: EchoParams, sung: number | null = null): Plan {
+export function planCascade(sourceFrames: number, sampleRate: number, selection: Fragment, p: EchoParams, tuning: Tuning = UNTUNED): Plan {
   return scratch((s) => {
     const out = s.doubles(PLAN_SIZE);
-    engine().plan!(s.params(p), sourceFrames, sampleRate, selection.start, selection.end, sung ?? NaN, out);
+    engine().plan!(s.params(p), sourceFrames, sampleRate, selection.start, selection.end, ...encodeTuning(tuning), out);
     return decodePlan(doubles(out, PLAN_SIZE), sampleRate);
   });
 }

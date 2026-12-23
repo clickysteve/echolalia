@@ -65,7 +65,20 @@ Cycles fixedGrid(int frames, double period) {
   return c;
 }
 
-Channels psola(const Channels& channels, int start, int length, double ratio, double fr, const Cycles& cycles) {
+HoldMap::HoldMap(int length, int more, double t) : extra(more), turn(t) {
+  const double rounds = std::max(1.0, roundHalfUp(extra / (0.8 * length)));
+  // each way; never back past the first tenth, where the attack is
+  width = std::min(extra / (2 * rounds), std::max(1.0, turn - 0.1 * length));
+  speed = (2 * rounds * width) / extra;
+}
+double HoldMap::operator()(double t) const {
+  if (t <= turn) return t;
+  if (t >= turn + extra) return t - extra;
+  const double k = std::fmod((t - turn) * speed, 2 * width);
+  return turn - (k <= width ? k : 2 * width - k);
+}
+
+Channels psola(const Channels& channels, int start, int length, double ratio, double fr, const Cycles& cycles, const HoldMap* held) {
   const std::vector<double>& marks = cycles.marks;
   const PeriodTrack& track = cycles.track;
   Channels out(channels.size(), Buffer(size_t(length)));
@@ -78,11 +91,14 @@ Channels psola(const Channels& channels, int start, int length, double ratio, do
   while (t > start - 2 * track.at(start)) t -= track.at(t) / ratio;
   const int end = start + length;
   for (;;) {
-    const double T = track.at(t);
+    // where in the source: the same place, unless the note is held
+    const double s = held ? start + (*held)(t - start) : t;
+    const double T = track.at(s);
     const double half = T / fr;
     if (t - half >= end) break;
-    while (near + 1 < marks.size() && std::abs(marks[near + 1] - t) <= std::abs(marks[near] - t)) near++;
-    const double mark = marks.empty() ? t : marks[near];
+    while (near + 1 < marks.size() && std::abs(marks[near + 1] - s) <= std::abs(marks[near] - s)) near++;
+    while (near > 0 && std::abs(marks[near - 1] - s) < std::abs(marks[near] - s)) near--;
+    const double mark = marks.empty() ? s : marks[near];
     const int a = std::max(start, int(std::ceil(t - half)));
     const int b = std::min(end - 1, int(std::floor(t + half)));
     for (int i = a; i <= b; i++) {

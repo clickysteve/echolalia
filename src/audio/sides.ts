@@ -24,6 +24,8 @@ export interface RenderSide {
   /** Answered by `RenderReply`s; only the newest request matters. */
   render(selection: Fragment, params: EchoParams): void;
   export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth): Promise<{ bytes: Uint8Array; seconds: number }>;
+  /** of the recording, or null when none is to be heard */
+  tempo(): Promise<number | null>;
 }
 
 /** Both, joined to the App's callbacks. */

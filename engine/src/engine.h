@@ -2,5 +2,7 @@
 #pragma once
 #include "demo.h"
 #include "endings.h"
+#include "hits.h"
+#include "listen.h"
 #include "live.h"
 #include "player.h"

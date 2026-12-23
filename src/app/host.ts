@@ -5,8 +5,8 @@
  */
 import type { PlaybackSide, RenderSide } from '../audio/sides';
 import type { RenderReply } from '../audio/protocol';
-import { MAX_REPEATS, planCascade, RESOLVED, SHAPE_BINS, type Audio, type EchoParams, type Fragment, type Loop, type Program } from '../engine';
-import { CHOICES, encodeParams, PARAM_IDS } from '../engine/wasm';
+import { decodeKey, MAX_REPEATS, planCascade, RESOLVED, SHAPE_BINS, type Audio, type EchoParams, type Fragment, type Loop, type Program } from '../engine';
+import { decodeParams, encodeParams, PARAM_IDS, VALUE_COUNT } from '../engine/wasm';
 
 interface JuceBackend {
   emitEvent(id: string, payload: unknown): void;
@@ -31,7 +31,9 @@ export interface Extras {
 }
 const EXTRAS = ['hold', 'justNow', 'longest', 'beat'] as const satisfies readonly (keyof Extras)[];
 const MELODY = PARAM_IDS.length;
-const EXTRA = MELODY + MAX_REPEATS;
+const LEVELS = MELODY + MAX_REPEATS;
+const STEPS = LEVELS + MAX_REPEATS;
+const EXTRA = VALUE_COUNT;
 const HOST_TEMPO = EXTRA + EXTRAS.length;
 
 interface FromHost {
@@ -43,7 +45,7 @@ interface FromHost {
   /** settings that changed, by number */
   set?: [number, number | boolean][];
   take?: { id: number; name: string; sampleRate: number; channels: number; start: number; end: number };
-  picture?: { take: number; serial: number; method: number; start: number; end: number; sung: number | null; shapes: number[] };
+  picture?: { take: number; serial: number; method: number; start: number; end: number; note: number | null; song: number; shapes: number[] };
   /** playing, position, level, position of what sounds on the track */
   transport?: [boolean, number, number, number];
 }
@@ -169,12 +171,7 @@ export class Host implements PlaybackSide, RenderSide {
   }
 
   get params(): EchoParams {
-    const p: Record<string, unknown> = { custom: this.state.slice(MELODY, EXTRA) };
-    PARAM_IDS.forEach((id, i) => {
-      const v = this.state[i]!;
-      p[id] = id === 'sync' ? v === 1 : (CHOICES[id]?.[v] ?? v);
-    });
-    return p as unknown as EchoParams;
+    return decodeParams(this.state);
   }
 
   setExtra<K extends keyof Extras>(id: K, value: Extras[K]): void {
@@ -218,8 +215,9 @@ export class Host implements PlaybackSide, RenderSide {
     const next = encodeParams(params);
     const set: [number, number][] = [];
     next.forEach((v, i) => {
-      // the melody only counts, and is only written, while it is the one in use
-      if (v !== this.state[i] && (i < MELODY || params.pattern === 'custom')) set.push([i, (this.state[i] = v)]);
+      // a melody or a volume of one's own only counts, and is only written, while it is in use
+      const used = i < MELODY || i >= STEPS || (i < LEVELS ? params.pattern === 'custom' : params.volume === 'draw');
+      if (v !== this.state[i] && used) set.push([i, (this.state[i] = v)]);
     });
     this.send({ type: 'render', serial: ++this.serial, take: this.take.id, start: selection.start, end: selection.end, set });
   }
@@ -231,16 +229,22 @@ export class Host implements PlaybackSide, RenderSide {
     // made from an older selection: the right one is on its way
     if (m.start !== start || m.end !== end) return;
     if (m.serial >= this.serial) this.busy = false;
-    const plan = planCascade(audio.channels[0]!.length, audio.sampleRate, { start, end }, this.asked.params, m.sung);
+    const tuning = { note: m.note, song: decodeKey(m.song) };
+    const plan = planCascade(audio.channels[0]!.length, audio.sampleRate, { start, end }, this.asked.params, tuning);
     const shapes = Array.from({ length: m.shapes.length / SHAPE_BINS }, (_, i) => Float32Array.from(m.shapes.slice(i * SHAPE_BINS, (i + 1) * SHAPE_BINS), (v) => v / 1000));
     if (shapes.length !== plan.reps.length + 1) return;
     // only told apart by which one it is: the sound stays on the other side
     this.program = { sampleRate: audio.sampleRate, total: plan.total, dry: plan.dry, duck: plan.duck, dryGain: 1, wetGain: 1, wetAt: plan.wetStart, wet: [new Float32Array(0), new Float32Array(0)] };
-    this.onRender({ type: 'rendered', id: m.serial, plan, program: this.program, method: RESOLVED[m.method]!, shapes });
+    this.onRender({ type: 'rendered', id: m.serial, plan, program: this.program, method: RESOLVED[m.method]!, tuning, shapes });
   }
 
   export(): Promise<never> {
     return Promise.reject(new Error('The host does the exporting here.'));
+  }
+
+  /** The host knows it better. */
+  tempo(): Promise<null> {
+    return Promise.resolve(null);
   }
 
   // ---------------------------------------------------------------- the player's part

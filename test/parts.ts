@@ -26,3 +26,5 @@ export function trackPeriods(x: Float32Array, sampleRate: number): { voiced: num
     return { voiced: voiced!, middle: middle! };
   });
 }
+/** Which frame of a fragment sounds at each frame of a held note. */
+export const holdMap = (length: number, extra: number, turn: number) => (frame: number): number => engine().testHold!(length, extra, turn, frame);

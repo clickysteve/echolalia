@@ -16,9 +16,9 @@ static constexpr double kLead = 0.005;
 static constexpr double kSlew = 0.003;
 
 static bool operator==(const Params& a, const Params& b) {
-  for (int i = 0; i < kParamCount; i++)
+  for (int i = 0; i < kValueCount; i++)
     if (a.get(i) != b.get(i)) return false;
-  return a.pattern != Pattern::custom || std::equal(a.custom, a.custom + kMaxRepeats, b.custom);
+  return true;
 }
 static bool operator==(const Fragment& a, const Fragment& b) { return a.start == b.start && a.end == b.end; }
 static float towards(float v, float to, float step) { return v < to ? std::min(to, v + step) : std::max(to, v - step); }
@@ -282,7 +282,7 @@ void Live::begin(const Trigger& t) {
   needVoices();
   if (!voices) return;
   const int frames = take().audio->frames();
-  auto cascade = keep(std::make_shared<Cascade>(voices, frames, t.s.params));
+  auto cascade = keep(std::make_shared<Cascade>(voices, frames, t.s.params, std::nullopt));
   const int64_t natural = t.s.hold ? t.at : t.at - frames + cascade->plan.wetStart;
   const int64_t at = onset(t, natural, !t.s.hold);
   // before it is rendered: the track can duck already, and each repetition plays as soon as it is ready
@@ -354,7 +354,7 @@ bool Live::step(const std::function<LiveSettings()>& settings, bool watched) {
     return false;
   }
   needVoices();
-  auto cascade = keep(std::make_shared<Cascade>(voices, own.audio->frames(), s.params));
+  auto cascade = keep(std::make_shared<Cascade>(voices, own.audio->frames(), s.params, std::nullopt));
   jobs.push_back({std::move(cascade), INT64_MAX, voicesTake});
   return true;
 }

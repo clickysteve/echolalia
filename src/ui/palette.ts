@@ -1,42 +1,67 @@
-/** Colours: Slop Factory Core's palettes, with two roles of ECHOLALIA's own. Cosmetic only. */
-import { applyPalette, paletteEditor, PaletteLibrary, SHARED_PRESETS, SHARED_ROLES, SWAP_INK_PAPER, type PaletteConfig } from '@slopfactory/core/palette';
+/** Colours on the page: applying a palette, and the window to change one in. Cosmetic only. */
+import { applyPalette, completeColors, paletteEditor, PaletteLibrary, type Colors } from '@slopfactory/core/palette';
+import { isMono, PALETTES } from './palettes';
 import { MWindow } from './widgets';
 
-const CONFIG: PaletteConfig = {
-  app: 'echolalia',
-  roles: [
-    ...SHARED_ROLES,
-    { id: 'fragment', label: 'Fragment', help: 'the selected fragment', css: '--fragment', contrast: 3, from: 'selection' },
-    { id: 'echo', label: 'Repetitions', help: 'the repetitions in ECHO', css: '--echo', contrast: 3, from: 'ink' },
-  ],
-  builtIns: SHARED_PRESETS,
-  accept: ['breakery-palette', 'emmm-palette', 'downbeat-palette'],
-  extraCss: () => `@keyframes mrefuse{0%,49%{filter:none;${SWAP_INK_PAPER}}50%,100%{filter:none}}\n`,
-};
-
-export function installPalette(): PaletteLibrary {
-  const lib = new PaletteLibrary(CONFIG);
-  applyPalette(CONFIG, lib.selected.colors);
-  return lib;
+function apply(colors: Colors): void {
+  applyPalette(PALETTES, colors);
+  document.documentElement.toggleAttribute('data-mono', isMono(completeColors(PALETTES, colors)));
 }
 
-export function paletteWindow(screen: HTMLElement, lib: PaletteLibrary, onChange: () => void): { toggle(): void } {
-  const holder = document.createElement('div');
-  const ed = paletteEditor(holder, lib, {
-    apply: (c) => {
-      applyPalette(CONFIG, c);
-      onChange();
-    },
-  });
-  const win = new MWindow(screen, { title: 'PALETTE', x: 290, y: 60, w: ed.width + 4, h: ed.height + 22, closable: true });
-  win.body.appendChild(holder);
-  win.close();
-  return {
-    toggle: () => {
-      if (win.open) return win.close();
-      ed.refresh();
-      ed.reset();
-      win.show();
-    },
-  };
+export class Palettes {
+  readonly lib = new PaletteLibrary(PALETTES);
+  onChange: () => void = () => {};
+  private window: { toggle(): void; refresh(): void } | null = null;
+
+  constructor() {
+    apply(this.lib.selected.colors);
+  }
+
+  /** The colours to show a palette by, in a menu. */
+  chips(id: string): string[] {
+    const c = this.lib.find(id)?.colors ?? {};
+    return [c.paper, c.ink, c.word, c.cascade, c.pitch, c.shape].map((v) => v ?? '#000000');
+  }
+
+  select(id: string): void {
+    apply(this.lib.select(id).colors);
+    this.window?.refresh();
+    this.onChange();
+  }
+
+  /** The one after this one, round and round. Returns its name. */
+  next(): string {
+    const all = this.lib.all();
+    const i = all.findIndex((p) => p.id === this.lib.selectedId);
+    const p = all[(i + 1) % all.length]!;
+    this.select(p.id);
+    return p.name;
+  }
+
+  customise(screen: HTMLElement): void {
+    this.window ??= this.build(screen);
+    this.window.toggle();
+  }
+
+  private build(screen: HTMLElement): { toggle(): void; refresh(): void } {
+    const holder = document.createElement('div');
+    const ed = paletteEditor(holder, this.lib, {
+      apply: (c) => {
+        apply(c);
+        this.onChange();
+      },
+    });
+    const win = new MWindow(screen, { title: 'COLOURS', x: 290, y: 40, w: ed.width + 4, h: ed.height + 22, closable: true });
+    win.body.appendChild(holder);
+    win.close();
+    return {
+      refresh: () => ed.refresh(),
+      toggle: () => {
+        if (win.open) return win.close();
+        ed.refresh();
+        ed.reset();
+        win.show();
+      },
+    };
+  }
 }

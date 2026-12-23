@@ -75,7 +75,7 @@ void Envelopes::read(int channel, int from, Doubles& out) {
   for (size_t k = 0; k < out.size(); k++) out[k] = a[k] + (b[k] - a[k]) * f;
 }
 
-Channels vocoder(const Channels& channels, int start, int length, double sampleRate, double ratio, double formantRatio, Envelopes& envelopes) {
+Channels vocoder(const Channels& channels, int start, int length, double sampleRate, double ratio, double formantRatio, Envelopes& envelopes, const HoldMap* held) {
   const int n = frameSize(sampleRate);
   const int half = n / 2;
   const Doubles win = hann(n);
@@ -86,7 +86,12 @@ Channels vocoder(const Channels& channels, int start, int length, double sampleR
   const int lead = int(std::ceil(double(n) / hopOut));
   const int frames = int(std::ceil(double(outLen) / hopOut)) + 2 * lead;
   const bool holding = std::abs(formantRatio / ratio - 1) > 1e-3;
-  const auto readPos = [&](int m) { return start + int(roundHalfUp(((m - lead) * double(hopOut)) / ratio)) - half; };
+  const auto readPos = [&](int m) {
+    const double t = ((m - lead) * double(hopOut)) / ratio;
+    return start + int(roundHalfUp(held ? (*held)(t) : t)) - half;
+  };
+  // a held note is read back and forth, so the frame before is not the sound just before: look there
+  const int back = std::max(1, int(roundHalfUp(hopOut / ratio)));
   const size_t bins = size_t(half) + 1;
 
   // transients are decided once, on the sum, so that every channel resets together
@@ -123,7 +128,15 @@ Channels vocoder(const Channels& channels, int start, int length, double sampleR
     const auto m0 = [&](int k) { return k >= 0 && k <= half ? mag[size_t(k)] : 0.0; };
     for (int m = 0; m < frames; m++) {
       const int from = readPos(m);
-      const int step = m ? from - readPos(m - 1) : 0;
+      const int step = held ? back : m ? from - readPos(m - 1) : 0;
+      if (held && m) {
+        for (int i = 0; i < n; i++) {
+          re[size_t(i)] = at(ch, from - back + i) * win[size_t(i)];
+          im[size_t(i)] = 0;
+        }
+        fft(re.data(), im.data(), n);
+        for (size_t k = 0; k < bins; k++) lastPhase[k] = std::atan2(im[k], re[k]);
+      }
       for (int i = 0; i < n; i++) {
         re[size_t(i)] = at(ch, from + i) * win[size_t(i)];
         im[size_t(i)] = 0;

@@ -1,7 +1,7 @@
 /**
  * The engine as WebAssembly: plain functions over numbers and memory. src/engine/index.ts is the
- * only caller and the other half of every layout here. Settings travel as kParamCount numbers in
- * the order of kParams, then the custom melody.
+ * only caller and the other half of every layout here. Settings travel as kValueCount numbers in
+ * the order of Params::get.
  */
 #include <limits>
 
@@ -14,18 +14,19 @@ using namespace echolalia;
 namespace {
 Params paramsFrom(const double* v) {
   Params p;
-  for (int i = 0; i < kParamCount; i++) p.set(i, v[i]);
-  for (int i = 0; i < kMaxRepeats; i++) p.custom[i] = v[kParamCount + i];
+  for (int i = 0; i < kValueCount; i++) p.set(i, v[i]);
   return p;
 }
-Sung sungFrom(double v) { return std::isnan(v) ? Sung() : Sung(v); }
-double sungTo(Sung s) { return s ? *s : std::numeric_limits<double>::quiet_NaN(); }
+constexpr double kNothing = std::numeric_limits<double>::quiet_NaN();
+/** A key travels as 0..11 for C to B major, 12..23 for minor, and -1 for none; a note as NaN for none. */
+std::optional<Key> keyFrom(int v) { return v < 0 ? std::nullopt : std::optional<Key>({v % 12, v >= 12}); }
+int keyTo(std::optional<Key> k) { return k ? k->root + 12 * k->minor : -1; }
+Tuning tuningFrom(double note, int song) { return {std::isnan(note) ? std::nullopt : std::optional<double>(note), keyFrom(song)}; }
 
-/** fragment, sung, wet range, total, duck, then counted lists of repetitions and dry segments */
+/** fragment, wet range, total, duck, then counted lists of repetitions and dry segments */
 void writePlan(const Plan& p, double* o) {
   *o++ = p.fragment.start;
   *o++ = p.fragment.end;
-  *o++ = sungTo(p.sung);
   *o++ = p.wetStart;
   *o++ = p.wetEnd;
   *o++ = p.total;
@@ -40,7 +41,12 @@ void writePlan(const Plan& p, double* o) {
     *o++ = r.start;
     *o++ = r.length;
     *o++ = r.semitones;
+    *o++ = r.detune;
+    *o++ = double(r.harmony.size());
+    for (size_t i = 0; i < 2; i++) *o++ = i < r.harmony.size() ? r.harmony[i] : 0;
     *o++ = r.gain;
+    *o++ = int(r.step);
+    *o++ = r.hold;
     *o++ = r.pan;
     *o++ = r.reversed;
   }
@@ -77,18 +83,20 @@ API(paramTable) const char* paramTable() {
 
 // ---------------------------------------------------------------- pitch and time
 API(ratioOf) double ratioOf(double st) { return semitonesToRatio(st); }
-API(pattern) void pattern(const double* p, int count, double sung, double* out) {
-  for (const double st : patternOffsets(paramsFrom(p), count, sungFrom(sung))) *out++ = st;
+API(pattern) void pattern(const double* p, int count, double note, int song, double* out) {
+  for (const double st : patternOffsets(paramsFrom(p), count, tuningFrom(note, song))) *out++ = st;
 }
-API(scaleUsed) int scaleUsed(int scale, int key) { return int(scaleOf(Scale(scale), key)); }
-/** How many, or -1 for chromatic. */
-API(notesOf) int notesOf(int scale, int key, double sung, int* out) {
-  const Notes n = scaleNotes(Scale(scale), key, sungFrom(sung));
-  if (!n) return -1;
-  for (const int st : *n) *out++ = st;
-  return int(n->size());
+API(home) int home(int key, int scale, double note, int song) { return homeOffset(key, Scale(scale), tuningFrom(note, song)); }
+API(snap) double snap(double st, int scale, int home) { return snapToScale(st, Scale(scale), home); }
+/** How many: at most 2. */
+API(harmony) int harmony(const double* p, double st, double note, int song, double* out) {
+  const std::vector<double> notes = harmonyNotes(paramsFrom(p), st, tuningFrom(note, song));
+  for (const double n : notes) *out++ = n;
+  return int(notes.size());
 }
-API(snap) double snap(double st, const int* notes, int count) { return snapToNotes(st, std::vector<int>(notes, notes + count)); }
+API(levels) void levels(const double* p, int count, double* out) {
+  for (const double g : levelsOf(paramsFrom(p), count)) *out++ = g;
+}
 API(step) double step(const double* p) { return stepSeconds(paramsFrom(p)); }
 API(onsetsOf) void onsetsOf(const double* p, int count, double* out) {
   for (const double t : onsets(paramsFrom(p), count)) *out++ = t;
@@ -98,8 +106,8 @@ API(clampTo) void clampTo(double start, double end, int frames, double sampleRat
   out[0] = f.start;
   out[1] = f.end;
 }
-API(plan) void plan(const double* p, int frames, double sampleRate, int start, int end, double sung, double* out) {
-  writePlan(planCascade(frames, sampleRate, {start, end}, paramsFrom(p), sungFrom(sung)), out);
+API(plan) void plan(const double* p, int frames, double sampleRate, int start, int end, double note, int song, double* out) {
+  writePlan(planCascade(frames, sampleRate, {start, end}, paramsFrom(p), tuningFrom(note, song)), out);
 }
 API(mixOf) void mixOf(double mix, double* out) { mixGains(mix, out[0], out[1]); }
 API(panOf) void panOf(double pan, double* out) { panGains(pan, out[0], out[1]); }
@@ -112,17 +120,17 @@ API(voicesNew) Voices* voicesNew(const float* l, const float* r, int frames, int
 }
 API(voicesFree) void voicesFree(Voices* v) { delete v; }
 API(voicesVoiced) double voicesVoiced(Voices* v) { return v->v->voiced(); }
-API(voicesSung) double voicesSung(Voices* v) { return sungTo(v->v->sung()); }
+API(voicesNote) double voicesNote(Voices* v) { return v->v->note().value_or(kNothing); }
 API(voicesMethod) int voicesMethod(Voices* v, const double* p) { return int(v->v->method(paramsFrom(p))); }
 /** Frames; the audio is at voicesAudio until the next call. */
-API(voicesPitched) int voicesPitched(Voices* v, double st, int reversed, const double* p) {
-  v->last = v->v->pitched(st, reversed != 0, paramsFrom(p));
+API(voicesPitched) int voicesPitched(Voices* v, double st, int reversed, const double* p, int hold) {
+  v->last = v->v->pitched(st, reversed != 0, paramsFrom(p), hold);
   return int((*v->last)[0].size());
 }
 API(voicesAudio) const float* voicesAudio(Voices* v, int channel) { return (*v->last)[size_t(channel)].data(); }
 
-API(cascadeNew) Cascade* cascadeNew(Voices* v, int frames, const double* p) {
-  auto* c = new Cascade(v->v, frames, paramsFrom(p));
+API(cascadeNew) Cascade* cascadeNew(Voices* v, int frames, const double* p, int song) {
+  auto* c = new Cascade(v->v, frames, paramsFrom(p), keyFrom(song));
   c->render();
   return c;
 }
@@ -192,10 +200,38 @@ API(finderFinish) int finderFinish(Finder* f) {
 API(finderFound) const int* finderFound(Finder* f) { return &f->found.data()->start; }
 API(finderFree) void finderFree(Finder* f) { delete f; }
 
-API(demoFrames) int demoFrames(double sampleRate) { return int(demoVoice(sampleRate).size()); }
-API(demoInto) void demoInto(double sampleRate, float* out) {
-  for (const float v : demoVoice(sampleRate)) *out++ = v;
+// ---------------------------------------------------------------- listening (to `at`, one channel after the other)
+namespace {
+struct Both {
+  const float* ch[2];
+  Both(const float* at, int channels, int frames) : ch{at, channels > 1 ? at + frames : at} {}
+};
+std::vector<Hit> hits;
+}  // namespace
+/** How many; then `hitsFound` writes start, end and drum of each. */
+API(hitsFind) int hitsFind(const float* at, int channels, int frames, double sampleRate) {
+  hits = findHits(Both(at, channels, frames).ch, channels, frames, sampleRate);
+  return int(hits.size());
 }
+API(hitsFound) void hitsFound(int* out) {
+  for (const Hit& h : hits) {
+    *out++ = h.f.start;
+    *out++ = h.f.end;
+    *out++ = int(h.drum);
+  }
+}
+API(keyFind) int keyFind(const float* at, int channels, int frames, double sampleRate) { return keyTo(findKey(Both(at, channels, frames).ch, channels, frames, sampleRate)); }
+API(tempoFind) double tempoFind(const float* at, int channels, int frames, double sampleRate) { return findTempo(Both(at, channels, frames).ch, channels, frames, sampleRate).value_or(kNothing); }
+
+namespace {
+Buffer demo;
+}
+/** Makes one; the audio is at demoAudio until the next. */
+API(demoNew) int demoNew(int drums, double sampleRate) {
+  demo = drums ? demoDrums(sampleRate) : demoVoice(sampleRate);
+  return int(demo.size());
+}
+API(demoAudio) const float* demoAudio() { return demo.data(); }
 
 // ---------------------------------------------------------------- the parts, for the tests
 API(testFft) void testFft(double* re, double* im, int n, int inverse) { fft(re, im, n, inverse != 0); }
@@ -209,3 +245,4 @@ API(testPeriods) void testPeriods(const float* x, int n, double sampleRate, doub
   out[0] = t.voiced;
   out[1] = t.periods[t.periods.size() >> 1];
 }
+API(testHold) double testHold(int length, int extra, double turn, double frame) { return HoldMap(length, extra, turn)(frame); }

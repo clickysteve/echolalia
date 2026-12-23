@@ -9,5 +9,7 @@
 namespace echolalia {
 
 Buffer demoVoice(double sampleRate);
+/** And a drummer: two bars at 100 BPM, with a hole at the end to put a fill in. */
+Buffer demoDrums(double sampleRate);
 
 }  // namespace echolalia

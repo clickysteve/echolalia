@@ -41,7 +41,7 @@ Fragment sourceWindow(const Program& prog, int from, int n);
  */
 class Cascade {
  public:
-  Cascade(std::shared_ptr<FragmentVoices> voices, int sourceFrames, const Params& p);
+  Cascade(std::shared_ptr<FragmentVoices> voices, int sourceFrames, const Params& p, std::optional<Key> song);
 
   const Params params;
   const Plan plan;

@@ -1,5 +1,5 @@
 /** The mouth: it opens as loud as what is playing. */
-import { Surface } from './canvas';
+import { Surface, type Role } from './canvas';
 
 export class Mouth {
   private s: Surface;
@@ -19,7 +19,7 @@ export class Mouth {
     const { s } = this;
     const cx = 23;
     const cy = 17;
-    const lips = (rx: number, ry: number, role: 'ink' | 'paper'): void => {
+    const lips = (rx: number, ry: number, role: Role): void => {
       g.fillStyle = s.color(role);
       for (let y = -Math.ceil(ry); y <= ry; y++) {
         const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (y / Math.max(1, ry)) ** 2)));
@@ -27,7 +27,7 @@ export class Mouth {
       }
     };
     const o = this.open;
-    lips(21 - 4 * o, 6 + 10 * o, 'ink');
+    lips(21 - 4 * o, 6 + 10 * o, 'accent');
     lips(17 - 4 * o, 1 + 11 * o, 'paper');
     lips(16 - 4 * o, 11 * o, 'ink');
     if (o > 0.25) {
@@ -35,7 +35,7 @@ export class Mouth {
       g.fillStyle = s.color('paper');
       g.fillRect(cx - 7, cy - Math.round(9 * o), 14, 2);
       // tongue
-      g.fillStyle = s.fill('paper', 'grey');
+      g.fillStyle = s.fill(s.color('paper'), 'grey');
       g.fillRect(cx - 6, cy + Math.round(5 * o), 12, 3);
     } else {
       g.fillStyle = s.color('paper');
