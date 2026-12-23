@@ -217,20 +217,23 @@ int main() {
     // a host that changes its buffer size must not wait for a renderer that is never done
     Live live;
     live.prepare(SR, 1);
-    live.setTake(std::make_shared<Audio>(Audio{SR, {demo}}), {ms(2600), ms(2840)}, "Demo");
+    live.setTake(std::make_shared<Audio>(Audio{SR, {demo}}), {ms(1000), ms(2800)}, "Demo");
     std::atomic<bool> done{false};
     std::atomic<int> steps{0};
     std::thread worker([&] {
+      // no light work: long, and every one at another pitch
       LiveSettings s;
+      s.params.method = Method::chord;
+      s.params.repeats = 32;
       while (!done) {
-        s.params.decay = steps % 90;
+        s.params.formant = steps % 90;
         if (live.work([&] { return s; }, true)) steps++;
         else std::this_thread::sleep_for(std::chrono::milliseconds(1));
       }
     });
-    while (steps < 10) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    while (steps < 3) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     double longest = 0;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 5; i++) {
       const auto from = std::chrono::steady_clock::now();
       live.prepare(SR, 1);
       longest = std::max(longest, std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
@@ -239,7 +242,8 @@ int main() {
     }
     done = true;
     worker.join();
-    CHECK(longest < 1, "prepare waited %.2f s", longest);
+    // one step at most (the sanitizers make that ten times as long)
+    CHECK(longest < 10, "prepare waited %.2f s", longest);
   }
   std::printf(failures ? "%d failed\n" : "live engine: all good\n", failures);
   return failures ? 1 : 0;

@@ -29,7 +29,9 @@ class EcholaliaProcessor final : public juce::AudioProcessor, private juce::Audi
   void setCustom(int i, double st);
   /** False when the host does not say: then the interface may set it. */
   std::atomic<bool> hostTempo{false};
+  /** its own, for when the host has none */
   std::atomic<double> bpm{120};
+  std::atomic<double> hostBpm{120};
   /** somebody is looking: render the picture */
   std::atomic<bool> watched{false};
   /** what the interface wants to find again (which preset was chosen) */

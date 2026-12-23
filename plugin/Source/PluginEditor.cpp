@@ -207,6 +207,8 @@ void EcholaliaEditor::receive(const juce::var& m) {
   else if (type == "catch") {
     auto* p = processor.extra(EcholaliaProcessor::catchIt);
     p->beginChangeGesture();
+    // still down from somewhere else: that must not swallow this press
+    if (bool(m["down"]) && p->getValue() >= 0.5f) p->setValueNotifyingHost(0.f);
     p->setValueNotifyingHost(bool(m["down"]) ? 1.f : 0.f);
     p->endChangeGesture();
   } else if (type == "play" || type == "update") {

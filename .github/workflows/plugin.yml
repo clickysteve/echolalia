@@ -104,6 +104,12 @@ jobs:
             xvfb-run -a ./pluginval --strictness-level 10 --validate-in-process --validate "$PWD/$ART/VST3/Echolalia.vst3"
           fi
 
+      - name: clap-validator (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-ubuntu-18.04.tar.gz | tar xz
+          xvfb-run -a "$(find . -maxdepth 3 -name clap-validator -type f | head -n 1)" validate build/Echolalia_artefacts/Release/CLAP/Echolalia.clap
+
       - name: auval (macOS)
         if: runner.os == 'macOS'
         run: |

@@ -113,7 +113,17 @@ int main() {
     b.setStateInformation(state.getData(), int(state.getSize()));
     const auto s = b.settings();
     check(s.params.decay == 33 && s.params.pattern == Pattern::custom && s.params.key == 14 && s.params.custom[2] == -7 && s.hold && b.session == "preset", "settings come back");
-    check(b.extra(EcholaliaProcessor::catchIt)->getValue() < 0.5f, "CATCH does not");
+    // saved while CATCH was down: it comes back down, without catching
+    EcholaliaProcessor c;
+    c.prepareToPlay(48000, 512);
+    c.extra(EcholaliaProcessor::catchIt)->setValueNotifyingHost(1);
+    juce::MemoryBlock pressed;
+    c.getStateInformation(pressed);
+    EcholaliaProcessor d;
+    const double e = added(d, 1, 512, 0, [&](double t, juce::MidiBuffer&) {
+      if (t > 2.95 && d.loads == 0) d.setStateInformation(pressed.getData(), int(pressed.getSize()));
+    });
+    check(d.loads == 1 && d.extra(EcholaliaProcessor::catchIt)->getValue() > 0.5f && e == 0, "loading is not pressing CATCH");
     const Take t = a.live.take();
     const Take u = b.live.take();
     double worst = 1;

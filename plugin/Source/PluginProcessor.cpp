@@ -70,7 +70,7 @@ LiveSettings EcholaliaProcessor::settings() const {
   LiveSettings s;
   for (int i = 0; i < kParamCount; i++)
     if (own[size_t(i)]) s.params.set(i, valueOf(own[size_t(i)]));
-  s.params.bpm = juce::jlimit(30.0, 300.0, bpm.load());
+  s.params.bpm = juce::jlimit(30.0, 300.0, hostTempo ? hostBpm.load() : bpm.load());
   for (int i = 0; i < kMaxRepeats; i++) s.params.custom[i] = custom(i);
   s.hold = extras[hold]->getValue() >= 0.5f;
   s.word = valueOf(extras[find]) < 0.5;
@@ -117,13 +117,13 @@ void EcholaliaProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
       clock.playing = pos->getIsPlaying() && pos->getPpqPosition().hasValue();
       clock.ppq = pos->getPpqPosition().orFallback(0);
       if (const auto t = pos->getBpm(); t && *t > 0) {
-        bpm = *t;
+        hostBpm = *t;
         told = true;
       }
     }
   }
   hostTempo = told;
-  clock.bpm = bpm;
+  clock.bpm = told ? hostBpm : bpm;
   if (n == 0) return;
 
   int catches[16];
@@ -178,10 +178,11 @@ void EcholaliaProcessor::getStateInformation(juce::MemoryBlock& out) {
   xml.setAttribute("version", kVersion);
   const auto s = settings();
   for (int i = 0; i < kParamCount; i++) xml.setAttribute(kParams[i].id, s.params.get(i));
+  xml.setAttribute("bpm", bpm.load());
   juce::StringArray notes;
   for (const double st : s.params.custom) notes.add(juce::String(st));
   xml.setAttribute("custom", notes.joinIntoString(" "));
-  for (int i = hold; i < extraCount; i++) xml.setAttribute(extraIds[i], valueOf(extras[size_t(i)]));
+  for (int i = 0; i < extraCount; i++) xml.setAttribute(extraIds[i], valueOf(extras[size_t(i)]));
   xml.setAttribute("monitor", live.monitor.load());
   xml.setAttribute("session", session);
 
@@ -219,7 +220,9 @@ void EcholaliaProcessor::setStateInformation(const void* data, int size) {
   bpm = juce::jlimit(30.0, 300.0, xml->getDoubleAttribute("bpm", 120));
   const auto notes = juce::StringArray::fromTokens(xml->getStringAttribute("custom"), " ", "");
   for (int i = 0; i < kMaxRepeats; i++) setCustom(i, notes[i].getDoubleValue());
-  for (int i = hold; i < extraCount; i++)
+  // CATCH too, but being told that it is down is not a press
+  down = xml->getDoubleAttribute(extraIds[catchIt]) >= 0.5;
+  for (int i = 0; i < extraCount; i++)
     if (xml->hasAttribute(extraIds[i])) set(extras[size_t(i)], xml->getDoubleAttribute(extraIds[i]));
   live.monitor = float(juce::jlimit(0.0, 1.0, xml->getDoubleAttribute("monitor", 0.8)));
   session = xml->getStringAttribute("session");
