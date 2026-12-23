@@ -25,8 +25,8 @@ Put it on a vocal track.
 
 For the repetitions alone, on a bus with effects of their own, use a send and turn **MIX** fully right.
 
-Every setting can be automated except the drawn melody (that is saved with the song). Presets and
-colours are shared by every host on the computer.
+Every setting can be automated except the drawn melody (that is saved with the song). Presets, the
+**Look** and its colours are shared by every host on the computer. Each look has a window of its own shape.
 
 ### What differs from the website, and why
 

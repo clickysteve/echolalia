@@ -5,8 +5,6 @@
 using namespace echolalia;
 
 namespace {
-constexpr int kWidth = 880;
-constexpr int kHeight = 470;
 constexpr juce::uint32 kLetGo = 400;
 constexpr int kMelody = kParamCount;
 constexpr int kExtras = kMelody + kMaxRepeats;
@@ -22,6 +20,7 @@ class Store {
     for (const auto& key : file.getAllProperties().getAllKeys()) o->setProperty(key, file.getValue(key));
     return o.release();
   }
+  juce::String get(const juce::String& key) { return file.getValue(key); }
   void set(const juce::String& key, const juce::var& value) {
     // another copy of the plugin may have written in the meantime
     file.reload();
@@ -45,6 +44,12 @@ Store& store() {
   static Store s;
   return s;
 }
+
+/** What the window opened as last time: the page says its size only once it is there. */
+const juce::String kWindow = "echolalia.window";
+
+/** How wide a look opens: small pixels are shown larger, big drawings a little smaller. */
+double openingWidth(int width) { return width <= 1000 ? width * 1.25 : width * 0.85; }
 
 double rounded(double v) { return std::round(v * 100) / 100; }
 }  // namespace
@@ -71,9 +76,9 @@ EcholaliaEditor::EcholaliaEditor(EcholaliaProcessor& p) : AudioProcessorEditor(p
     browser = std::make_unique<Browser>(o);
     addAndMakeVisible(*browser);
     setResizable(true, true);
-    setResizeLimits(kWidth * 3 / 4, kHeight * 3 / 4, kWidth * 3, kHeight * 3);
-    getConstrainer()->setFixedAspectRatio(double(kWidth) / kHeight);
-    setSize(kWidth * 5 / 4, juce::roundToInt(kHeight * 1.25));
+    const auto last = store().get(kWindow);
+    shape(last.upToFirstOccurrenceOf("x", false, false).getIntValue(), last.fromFirstOccurrenceOf("x", false, false).getIntValue());
+    if (naturalWidth == 0) shape(1440, 930);
     browser->goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
     startTimerHz(40);
   } else {
@@ -93,6 +98,22 @@ EcholaliaEditor::~EcholaliaEditor() {
 void EcholaliaEditor::resized() {
   if (browser) browser->setBounds(getLocalBounds());
   if (plain) plain->setBounds(getLocalBounds().withTrimmedTop(44));
+}
+
+void EcholaliaEditor::shape(int width, int height) {
+  if (!browser || width < 400 || height < 200 || width > 4000 || height > 4000) return;
+  if (width == naturalWidth && height == naturalHeight) return;
+  // as much larger or smaller as the last one was made by hand
+  const double by = naturalWidth > 0 ? getWidth() / openingWidth(naturalWidth) : 1.0;
+  naturalWidth = width;
+  naturalHeight = height;
+  const double ratio = double(width) / height;
+  const int w = juce::jlimit(660, 2640, juce::roundToInt(openingWidth(width) * by));
+  // the old ratio must not bend the new size
+  getConstrainer()->setFixedAspectRatio(0);
+  setResizeLimits(660, juce::roundToInt(660 / ratio), 2640, juce::roundToInt(2640 / ratio));
+  setSize(w, juce::roundToInt(w / ratio));
+  getConstrainer()->setFixedAspectRatio(ratio);
 }
 
 void EcholaliaEditor::paint(juce::Graphics& g) {
@@ -232,7 +253,11 @@ void EcholaliaEditor::receive(const juce::var& m) {
   else if (type == "stop") live.stop();
   else if (type == "monitor") live.monitor = juce::jlimit(0.f, 1.f, float(m["value"]));
   else if (type == "session") processor.session = m["value"].toString();
-  else if (type == "store") {
+  else if (type == "shape") {
+    shape(m["width"], m["height"]);
+    const auto now = juce::String(naturalWidth) + "x" + juce::String(naturalHeight);
+    if (store().get(kWindow) != now) store().set(kWindow, now);
+  } else if (type == "store") {
     store().set(m["key"].toString(), m["value"]);
   }
 }

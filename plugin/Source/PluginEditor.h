@@ -11,6 +11,8 @@ class EcholaliaEditor final : public juce::AudioProcessorEditor, private juce::T
   ~EcholaliaEditor() override;
   void resized() override;
   void paint(juce::Graphics&) override;
+  /** The size of the interface it shows, in its own pixels: each look has another. */
+  void shape(int width, int height);
 
  private:
   class Browser;
@@ -32,6 +34,10 @@ class EcholaliaEditor final : public juce::AudioProcessorEditor, private juce::T
   std::unique_ptr<Browser> browser;
   /** where there is no web view: plain controls */
   std::unique_ptr<juce::AudioProcessorEditor> plain;
+
+  /** of the look, in its own pixels */
+  int naturalWidth = 0;
+  int naturalHeight = 0;
 
   /** the page is there and listening */
   bool ready = false;

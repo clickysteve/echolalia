@@ -21,7 +21,7 @@ export class Surface {
   private patterns = new Map<string, CanvasPattern>();
   private k = 0;
 
-  constructor(parent: HTMLElement, x: number, y: number, readonly w: number, readonly h: number, label: string) {
+  constructor(parent: HTMLElement, x: number, y: number, readonly w: number, readonly h: number, label: string, /** smooth edges, on whatever is behind it */ private readonly soft = false) {
     this.el = el('canvas', '', parent, [x, y, w, h]);
     this.el.tabIndex = 0;
     this.el.setAttribute('aria-label', label);
@@ -35,17 +35,21 @@ export class Surface {
   }
 
   begin(): CanvasRenderingContext2D {
-    const k = Math.max(1, Math.round(view.scale * (window.devicePixelRatio || 1)));
+    const exact = view.scale * (window.devicePixelRatio || 1);
+    const k = this.soft ? Math.max(0.5, exact) : Math.max(1, Math.round(exact));
     if (k !== this.k) {
       this.k = k;
-      this.el.width = this.w * k;
-      this.el.height = this.h * k;
+      this.el.width = Math.round(this.w * k);
+      this.el.height = Math.round(this.h * k);
       this.patterns.clear();
     }
     const { g } = this;
     g.setTransform(k, 0, 0, k, 0, 0);
-    g.fillStyle = this.color('paper');
-    g.fillRect(0, 0, this.w, this.h);
+    if (this.soft) g.clearRect(0, 0, this.w, this.h);
+    else {
+      g.fillStyle = this.color('paper');
+      g.fillRect(0, 0, this.w, this.h);
+    }
     g.textBaseline = 'alphabetic';
     return g;
   }

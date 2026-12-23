@@ -1,0 +1,940 @@
+/*
+ * The soft looks: three mouths. They use the same controls as the pixel windows (style.css), dressed
+ * differently: colours come from the variables that each look sets, never from the palettes.
+ */
+:root[data-look='tongue'] {
+  --s-ink: #2b0f33;
+  --s-paper: #fff1d0;
+  --s-hot: #ee2b2b;
+  --s-hot-ink: #fff;
+  --s-warm: #ffd23f;
+  --s-on: #ffd23f;
+  --s-on-ink: #2b0f33;
+  --s-radius: 9px;
+  --s-font: Jost, Futura, sans-serif;
+  --s-around: #2b0f33;
+}
+
+:root[data-look='gob'] {
+  --s-ink: #140c0c;
+  --s-paper: #fff;
+  --s-hot: #140c0c;
+  --s-hot-ink: #fff;
+  --s-warm: #ffd62e;
+  --s-on: #ffd62e;
+  --s-on-ink: #140c0c;
+  --s-radius: 17px;
+  --s-focus: #2438c9;
+  --s-font: Rubik, Arial, sans-serif;
+  --s-around: #dfe6dc;
+}
+:root[data-look='throat'] {
+  --s-ink: #190a2b;
+  --s-paper: #fff;
+  --s-hot: #ff3d3d;
+  --s-hot-ink: #190a2b;
+  --s-warm: #ffd400;
+  --s-on: #190a2b;
+  --s-on-ink: #fff;
+  --s-radius: 16px;
+  --s-focus: #2438c9;
+  --s-font: Outfit, Futura, sans-serif;
+  --s-around: #ffd400;
+}
+
+:root:not([data-look='pixels']) {
+  body,
+  #stage,
+  #screen {
+    background: var(--s-around);
+  }
+  body {
+    -webkit-font-smoothing: auto;
+    font-smooth: auto;
+  }
+  #screen {
+    --ink: var(--s-ink);
+    --paper: var(--s-paper);
+    --dim: var(--s-ink);
+    --activity: var(--s-hot);
+    --selection: var(--s-ink);
+    --font: var(--s-font);
+    font: 500 15px/1.2 var(--s-font);
+    color: var(--ink);
+    image-rendering: auto;
+  }
+  canvas {
+    image-rendering: auto;
+  }
+  canvas:focus-visible {
+    outline: none;
+  }
+  svg {
+    fill: none;
+  }
+
+  /* ---------------------------------------------------------- menus and pop-ups */
+  #menubar {
+    height: 30px;
+    font-size: 15px;
+    font-weight: 700;
+    border-bottom: 3px solid var(--ink);
+  }
+  #menubar .menu {
+    padding: 0 13px;
+  }
+  #menubar .menu.logo {
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+  #menubar .status {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 27px;
+    padding: 0 14px;
+  }
+  .dropdown {
+    top: 27px;
+    min-width: 230px;
+    padding: 5px 0;
+    border: 3px solid var(--ink);
+    border-radius: 0 0 12px 12px;
+    box-shadow: none;
+  }
+  .dropdown .item {
+    padding: 5px 16px 5px 30px;
+    gap: 26px;
+    font-weight: 500;
+  }
+  .dropdown .item.checked::before {
+    left: 11px;
+  }
+  .dropdown .item.disabled {
+    -webkit-text-fill-color: currentColor;
+    opacity: 0.4;
+  }
+  .dropdown .item.disabled span:first-child {
+    background: none;
+  }
+  .dropdown .sep {
+    border-top: 2px solid var(--ink);
+    opacity: 0.2;
+    margin: 5px 0;
+  }
+  .mtip {
+    max-width: 380px;
+    padding: 7px 11px 8px;
+    border: 2.5px solid var(--ink);
+    border-radius: 10px;
+    box-shadow: none;
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .mdialog {
+    padding: 20px 24px;
+    border: 4px solid var(--ink);
+    border-radius: 22px;
+    outline: none;
+    box-shadow: 0 10px 0 rgb(0 0 0 / 30%);
+    font-size: 16px;
+    line-height: 23px;
+  }
+  .mdialog .fine {
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .mdialog input[type='text'],
+  .mdialog input:not([type]) {
+    font-size: 17px;
+    padding: 6px 10px;
+    border: 2.5px solid var(--ink);
+    border-radius: 9px;
+    background: #fff;
+  }
+  .mdialog .row {
+    gap: 8px;
+    margin: 10px 0;
+  }
+  .mdialog .row .lbl {
+    width: 84px;
+  }
+  .mbutton {
+    font-size: 15px;
+    font-weight: 700;
+    border: 2.5px solid var(--ink);
+    border-radius: var(--s-radius);
+    padding: 6px 18px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .mbutton.default {
+    background: var(--s-warm);
+    color: var(--ink);
+    box-shadow: none;
+  }
+  .dropping::after {
+    font-size: 110px;
+    font-weight: 700;
+    border-width: 12px;
+  }
+
+  /* ---------------------------------------------------------- controls */
+  .soft-page {
+    position: absolute;
+    left: 0;
+    top: 30px;
+    width: 1440px;
+    height: 900px;
+    overflow: hidden;
+  }
+  .btn {
+    position: relative;
+    flex: none;
+    height: 32px;
+    padding: 0 11px;
+    border: 2.5px solid var(--ink);
+    border-radius: var(--s-radius);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .btn.on,
+  .btn:active {
+    background: var(--s-on);
+    color: var(--s-on-ink);
+  }
+  .btn.warm {
+    background: var(--s-warm);
+    color: var(--s-ink);
+  }
+  .btn.warm.on,
+  .btn.hot,
+  .btn.hot.on {
+    background: var(--s-hot);
+    color: var(--s-hot-ink);
+  }
+  .btn.rec {
+    min-width: 84px;
+    font-variant-numeric: tabular-nums;
+  }
+  .btn.rec.on {
+    animation: soft-rec 1s ease-in-out infinite;
+  }
+  .btn.disabled {
+    border-style: solid;
+    color: var(--ink);
+    background-image: none;
+    opacity: 0.4;
+    cursor: default;
+  }
+  .btn.arrow {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .btn:hover:not(.disabled),
+  .msel:hover {
+    filter: brightness(1.07);
+  }
+  .btn:focus-visible,
+  .mbutton:focus-visible,
+  .msel:focus-visible,
+  .num:focus-visible,
+  .knob:focus-visible {
+    outline: 3px solid var(--s-focus, #fff);
+    outline-offset: 2px;
+  }
+  .num:focus:not(:focus-visible),
+  .range:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .seg {
+    display: flex;
+    flex: 1 1 auto;
+    overflow: hidden;
+    border: 2.5px solid var(--ink);
+    border-radius: var(--s-radius);
+    background: var(--paper);
+  }
+  .seg .btn {
+    flex: 1 1 auto;
+    height: 27px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 0;
+  }
+  .seg .btn:focus-visible {
+    outline-offset: -3px;
+    outline-color: var(--s-hot);
+  }
+  .msel {
+    flex: 1 1 auto;
+    height: 32px;
+    padding: 0 26px 0 11px;
+    border: 2.5px solid var(--ink);
+    border-radius: var(--s-radius);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .msel-arrow {
+    right: 10px;
+    margin-top: -3px;
+    width: 9px;
+    height: 6px;
+  }
+  .msel-list {
+    padding: 5px 0;
+    border: 3px solid var(--ink);
+    border-radius: 12px;
+    box-shadow: none;
+    font-size: 15px;
+    line-height: 20px;
+    max-width: 420px;
+  }
+  .msel-list::-webkit-scrollbar {
+    width: 12px;
+  }
+  .msel-list::-webkit-scrollbar-track {
+    border: 0;
+  }
+  .msel-list::-webkit-scrollbar-thumb {
+    border: 3px solid var(--paper);
+    border-radius: 6px;
+  }
+  .msel-item {
+    padding: 4px 18px 4px 28px;
+    cursor: pointer;
+  }
+  .msel-item.checked::before {
+    left: 9px;
+  }
+  .msel-item.disabled {
+    -webkit-text-fill-color: currentColor;
+    background: none;
+    opacity: 0.5;
+  }
+  .msel-item.disabled.checked::before {
+    content: '';
+  }
+  .msel-group + .msel-group {
+    border-top: 2px solid var(--ink);
+  }
+  .msel-head {
+    padding: 5px 12px 2px;
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0.6;
+  }
+  .num {
+    position: relative;
+    flex: none;
+    height: 26px;
+    min-width: 76px;
+    padding: 0 7px;
+    border: 2.5px solid transparent;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 55%);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: ns-resize;
+  }
+  .num.inv {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .num.editing {
+    outline: none;
+    border-color: var(--ink);
+    background: #fff;
+  }
+  .entrytext.whole {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .entrytext::after {
+    width: 2px;
+    vertical-align: -2px;
+  }
+  .refused {
+    animation: soft-refuse 0.3s linear 1;
+  }
+  .knob {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: visible;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    cursor: ns-resize;
+    text-align: center;
+  }
+  .knob svg {
+    display: block;
+  }
+  .knob .rangeentry {
+    inset: auto 0 -3px;
+    height: 24px;
+    border: 2.5px solid var(--ink);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .knob.editing {
+    outline: none;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .column {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gap {
+    flex: 1;
+  }
+  .pair {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .text {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  .text.strong {
+    font-weight: 700;
+  }
+  .text.title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+  }
+  .either {
+    display: flex;
+    flex: 1 1 auto;
+  }
+  .logo-soft {
+    position: absolute;
+    margin: 0;
+    paint-order: stroke fill;
+    pointer-events: none;
+  }
+  .facts-soft {
+    position: absolute;
+    font-size: 13px;
+  }
+}
+@keyframes soft-rec {
+  50% {
+    filter: brightness(1.4);
+  }
+}
+@keyframes soft-refuse {
+  25% {
+    translate: -4px;
+  }
+  75% {
+    translate: 4px;
+  }
+}
+
+/* ------------------------------------------------------------ Long Tongue */
+#screen .tongue .logo-soft {
+  left: 34px;
+  top: 14px;
+  font: 400 82px/1 Modak, 'Arial Black', sans-serif;
+  letter-spacing: 1px;
+  color: #ee2b2b;
+  -webkit-text-stroke: 10px var(--ink);
+}
+#screen .tongue .word {
+  position: absolute;
+  left: 500px;
+  top: 16px;
+  width: 560px;
+  padding: 9px 14px;
+  background: var(--paper);
+  border: 4px solid var(--ink);
+  border-radius: 22px;
+}
+#screen .tongue .word .wave {
+  position: relative;
+  height: 84px;
+  margin: 5px 0 4px;
+}
+#screen .tongue .word .row + .wave + .row .btn {
+  height: 27px;
+}
+#screen .tongue .word .catching {
+  margin-top: 6px;
+}
+#screen .tongue .presetbar {
+  position: absolute;
+  right: 26px;
+  top: 20px;
+}
+#screen .tongue .presetbar .btn,
+#screen .tongue .presetbar .msel {
+  height: 40px;
+}
+#screen .tongue .presetbar .msel {
+  width: 160px;
+}
+#screen .tongue .facts-soft {
+  right: 26px;
+  top: 68px;
+  padding: 2px 10px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: var(--paper);
+}
+#screen .tongue .panels {
+  position: absolute;
+  left: 0;
+  top: 564px;
+  width: 1440px;
+  height: 336px;
+  padding: 14px 24px;
+  display: grid;
+  grid-template-columns: 336px 320px 372px 1fr;
+  gap: 16px;
+  background: #4a1a57;
+  border-top: 5px solid var(--ink);
+}
+#screen .tongue .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 24px;
+  color: var(--paper);
+}
+#screen .tongue .panel .btn,
+#screen .tongue .panel .msel {
+  color: var(--ink);
+}
+#screen .tongue .panel h2 {
+  flex: 1;
+  margin: 0;
+  font: 700 22px/32px var(--s-font);
+}
+#screen .tongue .panel .head .msel {
+  flex: none;
+  width: 116px;
+  height: 28px;
+}
+#screen .tongue .panel .head .btn {
+  height: 28px;
+}
+#screen .tongue .panel .note {
+  font-size: 13px;
+}
+#screen .tongue .panel.pitch {
+  background: #c22a63;
+  --iris: #1fb5a8;
+  --lid: #ff7f9f;
+}
+#screen .tongue .panel.time {
+  background: #0c7a76;
+  --iris: #ff8a1f;
+  --lid: #4fd0c4;
+}
+#screen .tongue .panel.shape {
+  background: #6b2f9e;
+  --iris: #ffb01f;
+  --lid: #b77be0;
+}
+#screen .tongue .panel.out {
+  background: #c4500a;
+  --iris: #8b35d6;
+  --lid: #ffb35c;
+}
+#screen .tongue .go {
+  align-items: stretch;
+}
+#screen .tongue .btn.play {
+  flex: 1;
+  height: auto;
+  min-height: 72px;
+  border-radius: 36px;
+  font-size: 32px;
+  background: var(--s-hot);
+  color: #fff;
+}
+#screen .tongue .go .column {
+  justify-content: center;
+}
+#screen .tongue .knobs {
+  display: flex;
+  justify-content: space-evenly;
+  margin-top: auto;
+}
+#screen .tongue .eye {
+  width: 82px;
+  color: var(--paper);
+}
+#screen .tongue .eye .name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd23f;
+}
+#screen .tongue .eye .value {
+  font-size: 14px;
+}
+.eye .track,
+.eye .arc {
+  stroke: #17071d;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.eye .arc {
+  stroke: #ff8a1f;
+}
+.eye .white {
+  fill: #fffaf0;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.eye .veins {
+  stroke: #ff8fa6;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+.eye .iris {
+  fill: var(--iris);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.eye .lid {
+  fill: var(--lid);
+  stroke: var(--ink);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------------------------------------ The Big Gob */
+#screen .gob .logo-soft {
+  left: 24px;
+  top: 26px;
+  font: 400 33px/1 'Rubik Mono One', 'Arial Black', sans-serif;
+  rotate: -5deg;
+}
+#screen .gob .btn,
+#screen .gob .msel {
+  font-size: 13px;
+}
+#screen .gob .uplip {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 104px;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+#screen .gob .uplip > * {
+  pointer-events: auto;
+}
+#screen .gob .uplip .text {
+  padding: 8px 12px;
+  border-radius: 17px;
+  background: var(--ink);
+  color: #fff;
+}
+#screen .gob .title {
+  position: absolute;
+  left: 460px;
+  top: 418px;
+  width: 200px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+#screen .gob .under {
+  position: absolute;
+  left: 425px;
+  top: 562px;
+  width: 590px;
+  justify-content: space-between;
+}
+#screen .gob .under .text {
+  font-size: 13px;
+}
+#screen .gob .facts-soft {
+  position: static;
+  color: #7a1535;
+}
+#screen .gob .dial {
+  position: absolute;
+  width: 90px;
+  padding-top: 8px;
+  gap: 4px;
+}
+#screen .gob .dial.hidden {
+  display: none;
+}
+#screen .gob .dial .name {
+  font-size: 13px;
+  font-weight: 700;
+}
+#screen .gob .dial .value {
+  font-size: 13px;
+}
+.dial .track,
+.dial .arc {
+  stroke: #c9cfc5;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.dial .arc {
+  stroke: #ef3b1d;
+}
+.dial .hand {
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+#screen .gob .msel,
+#screen .gob .either {
+  padding-right: 22px;
+}
+#screen .gob .either {
+  padding: 0;
+}
+#screen .gob .card {
+  position: absolute;
+  right: 20px;
+  top: 14px;
+  width: 252px;
+  padding: 8px 8px 4px;
+  background: #fff;
+  border: 3px solid var(--ink);
+  rotate: 3deg;
+}
+#screen .gob .card .row {
+  gap: 0;
+  background: var(--ink);
+}
+#screen .gob .card .btn,
+#screen .gob .card .msel {
+  height: 40px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 15px;
+}
+#screen .gob .card > .btn {
+  width: 100%;
+  height: 26px;
+  color: var(--ink);
+  font-size: 13px;
+}
+#screen .gob .card .msel {
+  text-align: center;
+  padding-left: 22px;
+}
+#screen .gob .card .msel-arrow {
+  background: #fff;
+}
+#screen .gob .corner {
+  position: absolute;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#screen .gob .corner.left {
+  left: 22px;
+  align-items: flex-start;
+}
+#screen .gob .corner.right {
+  right: 22px;
+  align-items: flex-end;
+}
+#screen .gob .corner .msel {
+  flex: none;
+  width: 112px;
+}
+#screen .gob .corner .num {
+  height: 32px;
+  width: 124px;
+  border: 2.5px solid var(--ink);
+  border-radius: 17px;
+  background: #fff;
+  font-size: 13px;
+}
+#screen .gob .corner .btn {
+  height: 36px;
+  border-radius: 18px;
+  padding: 0 18px;
+}
+#screen .gob .corner .btn.play {
+  width: 168px;
+  height: 70px;
+  border: 0;
+  border-radius: 35px;
+  background: var(--ink);
+  color: #fff;
+  font: 400 28px/1 'Rubik Mono One', 'Arial Black', sans-serif;
+}
+#screen .gob .corner .btn.play.on {
+  background: #ef3b1d;
+}
+
+/* ------------------------------------------------------------ Down the Throat */
+#screen .throat .logo-soft {
+  left: 28px;
+  top: 20px;
+  font: 400 62px/1.1 Shrikhand, 'Arial Black', serif;
+  color: #ffd400;
+  -webkit-text-stroke: 9px var(--ink);
+}
+#screen .throat .word {
+  position: absolute;
+  left: 24px;
+  bottom: 20px;
+  width: 802px;
+  padding: 8px 16px 10px;
+  background: #fff;
+  border: 4px solid var(--ink);
+  border-radius: 26px;
+}
+#screen .throat .word .wave {
+  position: relative;
+  height: 76px;
+  margin-bottom: 6px;
+}
+#screen .throat .word .row {
+  gap: 5px;
+}
+#screen .throat .word .num {
+  min-width: 70px;
+  background: #ffe9a3;
+}
+#screen .throat .word .btn {
+  padding: 0 9px;
+}
+#screen .throat .side {
+  position: absolute;
+  left: 850px;
+  top: 0;
+  width: 590px;
+  height: 900px;
+  padding: 18px 26px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #ffd400;
+  border-left: 5px solid var(--ink);
+}
+#screen .throat .presetbar .btn,
+#screen .throat .presetbar .msel {
+  height: 40px;
+  border-radius: 20px;
+}
+#screen .throat .presetbar .msel {
+  font-size: 17px;
+  text-align: center;
+}
+#screen .throat .about {
+  margin-top: -14px;
+  font-size: 13px;
+}
+#screen .throat .about .title {
+  text-align: left;
+  font-weight: 700;
+}
+#screen .throat .facts-soft {
+  position: static;
+}
+#screen .throat .part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#screen .throat h2 {
+  flex: none;
+  width: 104px;
+  margin: 0;
+  font: 400 25px/32px Shrikhand, 'Arial Black', serif;
+}
+#screen .throat .msel {
+  min-width: 0;
+}
+#screen .throat .part .either {
+  flex: 0 0 178px;
+}
+#screen .throat .knobs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 18px;
+}
+#screen .throat .lick {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  text-align: left;
+  white-space: nowrap;
+  cursor: ew-resize;
+  font-size: 14px;
+  line-height: 18px;
+}
+#screen .throat .lick svg {
+  grid-column: 1 / -1;
+}
+.lick .name {
+  font-weight: 700;
+}
+.lick .dots {
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 1 9;
+}
+.lick .origin {
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.lick .out {
+  fill: #ff7fa8;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.lick .groove {
+  stroke: #c42e66;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+#screen .throat .tapping {
+  align-self: center;
+}
+#screen .throat .go {
+  gap: 8px;
+}
+#screen .throat .go .btn {
+  height: 62px;
+  border-radius: 31px;
+  padding: 0 22px;
+}
+#screen .throat .go .btn.play {
+  flex: 1;
+  border-width: 4px;
+  background: #ff3d3d;
+  color: var(--ink);
+  font: 400 34px/1 Shrikhand, 'Arial Black', serif;
+}

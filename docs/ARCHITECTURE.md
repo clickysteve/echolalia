@@ -11,7 +11,7 @@ src/engine/   the engine as the interface sees it: types, presets, and calls int
 src/audio/    the browser's part: render worker, playback and capture worklets, WAV.
 src/app/      state, undo, transport (app.ts); what survives a reload (session.ts); the plugin's
               side in place of the browser's (host.ts). No DOM.
-src/ui/       windows, canvases and controls. main.ts puts them together.
+src/ui/       the looks and their controls (soft/ has the three mouths). main.ts puts them together.
 plugin/       the engine and the built website in a JUCE plugin. See PLUGIN.md.
 test/         unit tests, and test/e2e for the whole app in a browser.
 ```
@@ -35,6 +35,20 @@ There is nothing to synchronise: a change to the engine or the interface is a ch
 
 Every push runs the website's tests, and builds and validates the plugin on macOS, Windows and Linux.
 
+## Four looks, one app
+
+A `Look` (`src/ui/look.ts`) builds an interface in an empty element and returns a `View`: what to do when
+something changed, and what to draw in every frame. It is given a `Desk`, which has the `App` and
+everything a button may ask for. No look keeps any state of its own, so changing it is throwing one view
+away and building the next: the sound does not notice.
+
+What all of them share is written once: names, explanations and ranges (`settings.ts`), the preset list
+(`presets.ts`), and drawing a melody by hand or keyboard (`melody.ts`). `classic.ts` is Pixels. The three in
+`soft/` get their controls from `kit.ts` and their lips from `lips.ts`.
+
+To add one: write a `Look`, put it in `looks.ts` (the first there is what a new visitor sees), and add it to
+`test/e2e/looks.spec.ts`, which checks that nothing is missing, cut off or covered.
+
 ## From a setting to a sound
 
 ```
@@ -47,7 +61,7 @@ EchoParams ─► planCascade ─► Plan ─► FragmentVoices ─► renderCas
   `repairParams` makes a valid set out of anything, so old or damaged presets still load. Saved
   settings carry a version (`app/session.ts`); `migrateMelody` keeps the melodies of the first one.
 - **`Plan`** (`schedule`): when, how long, what pitch, how loud, where. Only arithmetic. The
-  ECHO window draws it.
+  interface draws it.
 - **`FragmentVoices`** (`voice`): one fragment at any pitch, cached. Changing the decay does
   no DSP; changing one note re-pitches one note.
 - **`Program`** (`program`): the finished cascade, and which parts of the original play when.
@@ -98,7 +112,7 @@ Not in Core, so made here. These could move there one day:
 - **A 24-bit WAV encoder** (`audio/wav.ts`).
 - **The interface parts.** Core has no shared ones; these are copies from The Breakery.
 
-Other run-time dependencies: the two fonts. For development: Vite, TypeScript, Vitest, Playwright.
+Other run-time dependencies: the fonts. For development: Vite, TypeScript, Vitest, Playwright.
 
 ## Left for later
 

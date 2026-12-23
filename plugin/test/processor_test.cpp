@@ -1,5 +1,5 @@
 /** The plugin without a host: parameters, triggers, tempo, saving, and buffers of any size. */
-#include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 #include <csignal>
 
@@ -147,6 +147,16 @@ int main() {
     bool web = false;
     for (auto* c : e->getChildren()) web = web || dynamic_cast<juce::WebBrowserComponent*>(c);
     check(web, "the window is the real one, not the plain controls");
+    auto& window = dynamic_cast<EcholaliaEditor&>(*e);
+    window.shape(880, 470);
+    check(window.getWidth() == 1100 && window.getHeight() == 588, "the window has the shape of the look");
+    window.shape(1440, 930);
+    check(window.getWidth() == 1224 && std::abs(window.getHeight() - 790.5) < 1, "and changes with it");
+    window.setSize(1836, 1186);
+    window.shape(880, 470);
+    check(window.getWidth() == 1650 && std::abs(window.getHeight() - 881) < 2, "as much larger as it was made by hand");
+    window.shape(0, 100000);
+    check(window.getWidth() == 1650, "a size that makes no sense is ignored");
   }
   std::printf(failures ? "%d failed\n" : "processor: all good\n", failures);
   return failures ? 1 : 0;

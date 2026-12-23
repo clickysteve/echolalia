@@ -21,6 +21,12 @@
     "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
+    "@fontsource/jost": "^5.3.1",
+    "@fontsource/modak": "^5.3.1",
+    "@fontsource/outfit": "^5.3.1",
+    "@fontsource/rubik": "^5.3.1",
+    "@fontsource/rubik-mono-one": "^5.3.1",
+    "@fontsource/shrikhand": "^5.3.1",
     "@fontsource/silkscreen": "^5.3.0",
     "@fontsource/tiny5": "^5.3.0",
     "@slopfactory/core": "github:clickysteve/slopfactory-core#cf464e0c534bdaed49891ac21373fbaa69d38c83"

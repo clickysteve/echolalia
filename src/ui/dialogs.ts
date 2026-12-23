@@ -1,7 +1,7 @@
 /**
  * Modal dialogs drawn in the screen (emmm's style): Return = default button, Escape = Cancel.
  */
-import { el } from './dom';
+import { el, view } from './dom';
 
 let current: { cancel: () => void } | null = null;
 
@@ -23,7 +23,7 @@ interface DialogButton<T> {
 export function openDialog<T>(screen: HTMLElement, html: string, buttons: DialogButton<T>[], cancelValue: T, build?: (box: HTMLDivElement) => void, width = 300): Promise<T> {
   closeDialog();
   return new Promise((resolve) => {
-    const box = el('div', 'mdialog', screen, [(screen.offsetWidth || 720) / 2 - width / 2, 110, width]);
+    const box = el('div', 'mdialog', screen, [((screen.offsetWidth || 720) - width * view.big) / 2, 110 * view.big, width * view.big]);
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
     const msg = el('div', '', box);

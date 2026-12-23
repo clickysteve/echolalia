@@ -186,6 +186,10 @@ export class Host implements PlaybackSide, RenderSide {
   catch(down: boolean): void {
     this.send({ type: 'catch', down });
   }
+  /** The window takes these proportions. */
+  shape(width: number, height: number): void {
+    this.send({ type: 'shape', width, height });
+  }
   keep(session: string): void {
     if (session === this.session) return;
     this.session = session;

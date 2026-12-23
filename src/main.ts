@@ -13,20 +13,16 @@ import { encodeWav24, type BitDepth } from './audio/wav';
 import { boot, clampFragment, DEFAULT_PARAMS, FACTORY_PRESETS, type Audio, type Fragment } from './engine';
 import { engineBytes } from './engine/bytes';
 import { demoVoice } from './engine/demo';
-import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './ui/controls';
 import { alertDialog, closeDialog, dialogOpen, openDialog } from './ui/dialogs';
 import { el, esc, setTip, view } from './ui/dom';
-import { EchoView } from './ui/echoView';
-import { GemSelect } from './ui/gemSelect';
-import { installPalette, paletteWindow } from './ui/palette';
-import { PresetsPanel } from './ui/presetsPanel';
+import type { Desk, Look, News, View } from './ui/look';
+import { chosenLook, keepLook, LOOKS } from './ui/looks';
+import { Presets } from './ui/presets';
+import { Tapper } from './ui/settings';
 import { installTooltips } from './ui/tooltip';
 import { isTransportKey } from './ui/transportKey';
-import { WaveView } from './ui/waveView';
-import { Button, MWindow, NumBox, typing } from './ui/widgets';
+import { Button, typing } from './ui/widgets';
 
-const W = 880;
-const H = 470;
 const REPO = 'https://github.com/clickysteve/echolalia';
 const MB = 1024 * 1024;
 const LIMITS = { maxBytes: 250 * MB, maxSeconds: 600 };
@@ -38,22 +34,21 @@ const host = await Host.connect();
 const GREETING = host ? 'Sing. Press CATCH at the end of a word.' : 'Pick the end of a word. Press Space.';
 
 // ------------------------------------------------------------------ screen
-const palettes = installPalette();
 const stage = el('div', '', document.body);
 stage.id = 'stage';
 const screen = el('div', '', stage);
 screen.id = 'screen';
-screen.style.width = W + 'px';
-screen.style.height = H + 'px';
+let look: Look = chosenLook();
+let shown: View | null = null;
 function fit(): void {
-  const s = Math.min(window.innerWidth / W, window.innerHeight / H);
+  const { w, h } = look;
+  const s = Math.min(window.innerWidth / w, window.innerHeight / h);
   view.scale = s;
   screen.style.transform = `scale(${s})`;
-  screen.style.left = Math.max(0, Math.round((window.innerWidth - W * s) / 2)) + 'px';
-  screen.style.top = Math.max(0, Math.round((window.innerHeight - H * s) / 2)) + 'px';
+  screen.style.left = Math.max(0, Math.round((window.innerWidth - w * s) / 2)) + 'px';
+  screen.style.top = Math.max(0, Math.round((window.innerHeight - h * s) / 2)) + 'px';
 }
 window.addEventListener('resize', fit);
-fit();
 
 const menubar = el('div', '', screen);
 menubar.id = 'menubar';
@@ -168,13 +163,13 @@ async function record(): Promise<void> {
     fail(denied ? 'The browser was not allowed to use the microphone.' : e instanceof DOMException && e.name === 'NotFoundError' ? 'No microphone was found.' : e);
   } finally {
     recordingAsked = false;
-    updateToolbar();
+    tell('recording');
   }
 }
 function stopRecording(): void {
   const r = recorder;
   recorder = null;
-  updateToolbar();
+  tell('recording');
   const audio = r?.stop();
   if (!audio) return;
   const mine = ++loading;
@@ -221,8 +216,7 @@ async function exportDialog(): Promise<void> {
         [16, '16 BIT'],
         [24, '24 BIT'],
       ]);
-      const note = el('div', '', box, undefined, 'At the sample rate of the recording. Both start where the recording starts, so REPETITIONS ONLY lines up on a track of its own.');
-      note.style.fontSize = '9px';
+      el('div', 'fine', box, undefined, 'At the sample rate of the recording. Both start where the recording starts, so REPETITIONS ONLY lines up on a track of its own.');
     },
   );
   if (ok) await doExport();
@@ -247,49 +241,60 @@ async function doExport(): Promise<void> {
   }
 }
 
-// ------------------------------------------------------------------ WORD
-const word = new MWindow(screen, { title: 'WORD', x: 4, y: 19, w: 872, h: 150 });
-const wave = new WaveView(word.body, [5, 24, 860, 104], app, { zoomed: () => {} });
-const tool = (x: number, w: number, text: string, tip: string, onPress: (ev: PointerEvent) => void, cls = 'small'): Button => new Button(word.body, [x, 4, w, 16], text, { tip, cls, onPress });
-const ms = (frames: number): number => (frames / app.sampleRate) * 1000;
-const fromMs = (v: number): number => Math.round((v / 1000) * app.sampleRate);
+// ------------------------------------------------------------------ the look
+const presets = new Presets(screen, app, (m) => say(m, 10));
+const tapper = new Tapper(app, () => !!host?.hostTempo);
+const snap = { on: true };
+const desk: Desk = {
+  app,
+  host,
+  presets,
+  tapper,
+  snap,
+  maxSeconds: LIMITS.maxSeconds,
+  recorded: () => recorder?.seconds ?? null,
+  chooseFile,
+  record: () => void record(),
+  demo,
+  exportDialog: () => void exportDialog(),
+  step,
+  audition,
+  press: (e) => host && press(host, e),
+  toggleHold: () => host?.setExtra('hold', !host.extras.hold),
+  toggleSnap() {
+    snap.on = !snap.on;
+    tell('snap');
+  },
+};
+const tell = (what: News): void => shown?.update(what);
 
-let recordButton: Button | null = null;
-/** the plugin's own controls, following the host */
-let updateExtras = (): void => {};
-if (host) catchControls(host);
-else {
-  tool(5, 52, 'LOAD…', 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O', chooseFile);
-  recordButton = tool(60, 74, 'RECORD', 'Record from the microphone. Press again to stop. Key: R', () => void record(), 'small rec');
-  tool(137, 42, 'DEMO', 'The built-in singer.', demo);
+/** Put on another look. Everything else, playback included, carries on. */
+function wear(next: Look): void {
+  typing.active?.cancel();
+  shown = null;
+  root?.remove();
+  look = next;
+  view.big = look.big;
+  document.documentElement.dataset.look = look.id;
+  screen.style.width = `${look.w}px`;
+  screen.style.height = `${look.h}px`;
+  fit();
+  root = el('div', '', null);
+  root.id = 'desk';
+  menubar.after(root);
+  shown = look.build(root, desk, screen);
+  if (app.source) tell('source');
+  for (const what of ['selection', 'params', 'transport', 'extras'] as const) tell(what);
+  // the plugin's window takes its shape
+  host?.shape(look.w, look.h);
 }
-/** Where the page loads and records, the plugin catches. */
-function catchControls(h: Host): void {
-  const catchButton = tool(5, 70, 'CATCH', 'Take the end of the word that was just sung, and set its cascade off. The host can press it too: automate CATCH, or send any MIDI note. Key: C', (e) => press(h, e));
-  const hold = tool(78, 40, 'HOLD', 'Keep this word: from now on every CATCH says it again, at once. It is saved with the song. Key: H', () => h.setExtra('hold', !h.extras.hold));
-  const what = new GemSelect(word.body, [121, 4, 70, 16], {
-    label: 'What to catch',
-    tip: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. JUST NOW takes exactly what came before the press.',
-    options: [
-      { value: 'word', label: 'LAST WORD' },
-      { value: 'now', label: 'JUST NOW' },
-    ],
-    onChange: (v) => h.setExtra('justNow', v === 'now'),
-  });
-  el('div', 'label', word.body, [620, 8], 'UP TO');
-  const longest = new NumBox(word.body, [647, 4, 46, 16], { label: 'Longest catch', tip: 'The longest piece that CATCH takes, in milliseconds. Drag or type.', min: 20, max: 2000, pxPerUnit: 1, get: () => Math.round(h.extras.longest), set: (v) => h.setExtra('longest', v), format: (v) => `${v} ms` });
-  const beat = tool(697, 44, 'ON BEAT', 'The first repetition waits for the grid of the song (the note length in TIME). Off: it keeps the rhythm of the word.', () => h.setExtra('beat', !h.extras.beat));
-  updateExtras = () => {
-    const { extras } = h;
-    catchButton.text = extras.hold ? 'SAY IT' : 'CATCH';
-    hold.on = extras.hold;
-    what.value = extras.justNow ? 'now' : 'word';
-    what.el.classList.toggle('off', extras.hold);
-    longest.update();
-    beat.on = extras.beat;
-    time.update();
-  };
+let root: HTMLElement | null = null;
+function choose(next: Look): void {
+  if (next === look) return;
+  wear(next);
+  if (!keepLook(next)) say('This browser would not remember the look.');
 }
+
 /** Down and up again, like the button it is: the host may be recording it. */
 function press(h: Host, e?: PointerEvent): void {
   h.catch(true);
@@ -297,34 +302,8 @@ function press(h: Host, e?: PointerEvent): void {
   if (e?.isTrusted) window.addEventListener('pointerup', up, { once: true });
   else setTimeout(up, 80);
 }
-tool(196, 18, '◀', 'The previous syllable ending. Key: [', () => step(-1));
-const endLabel = el('div', 'label', word.body, [218, 8], 'ENDINGS');
-endLabel.style.width = '40px';
-tool(256, 18, '▶', 'The next syllable ending. Key: ]', () => step(1));
-el('div', 'label', word.body, [290, 8], 'START');
-const startBox = new NumBox(word.body, [317, 4, 54, 16], { label: 'Fragment start', tip: 'Where the fragment starts, in milliseconds. Drag or type.', min: 0, max: LIMITS.maxSeconds * 1000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.start)), set: (v) => moveStart(fromMs(v)), format: (v) => `${v} ms` });
-el('div', 'label', word.body, [381, 8], 'LENGTH');
-const lengthBox = new NumBox(word.body, [413, 4, 54, 16], { label: 'Fragment length', tip: 'How long the fragment is, in milliseconds. Drag or type.', min: 10, max: 10_000, pxPerUnit: 1, get: () => Math.round(ms(app.selection.end - app.selection.start)), set: (v) => app.select({ start: app.selection.start, end: app.selection.start + fromMs(v) }), format: (v) => `${v} ms` });
-const snapButton = tool(477, 40, 'SNAP', 'Cut at zero crossings, for cleaner edges.', () => {
-  wave.snap = !wave.snap;
-  updateToolbar();
-});
-const hear = tool(534, 78, 'HEAR IT', 'Play the fragment by itself. Key: A', () => audition());
-tool(746, 20, '−', 'Zoom out', () => wave.zoom(1 / 0.6));
-tool(765, 20, '+', 'Zoom in', () => wave.zoom(0.6));
-tool(788, 40, 'ZOOM', 'Zoom in on the fragment. Key: Z', () => wave.focusSelection());
-tool(827, 38, 'ALL', 'Show the whole recording. Shift + Z', () => wave.fit());
-const nameLabel = el('div', 'label', word.body, [622, 8], '');
-Object.assign(nameLabel.style, { width: '118px', overflow: 'hidden', textOverflow: 'ellipsis' });
-nameLabel.classList.toggle('hidden', !!host);
-
-function moveStart(start: number): void {
-  const len = app.selection.end - app.selection.start;
-  const s = Math.max(0, Math.min(app.frames - len, start));
-  app.select({ start: s, end: s + len });
-}
 function step(dir: 1 | -1): void {
-  if (app.stepEnding(dir)) wave.reveal();
+  if (app.stepEnding(dir)) shown?.wave.reveal();
   else say(app.endings.length ? 'That was the last one.' : 'No clear endings found in this one: drag across the part to repeat.');
 }
 function audition(): void {
@@ -332,44 +311,9 @@ function audition(): void {
   else void app.audition();
 }
 
-// ------------------------------------------------------------------ the other windows
-const echoWin = new MWindow(screen, { title: 'ECHO', x: 4, y: 173, w: 640, h: 158 });
-const facts = el('div', 'facts', echoWin.el);
-const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
-const presets = new PresetsPanel(screen, [648, 173, 228, 158], app, (m) => say(m, 10));
-const time = new TimePanel(screen, [222, 335, 206, 131], app, () => !!host?.hostTempo);
-const out = new OutPanel(screen, [648, 335, 228, 131], app, { exportDialog: host ? null : () => void exportDialog() });
-const panels = [new PitchPanel(screen, [4, 335, 214, 131], app), time, new ShapePanel(screen, [432, 335, 212, 131], app), out];
-const colours = paletteWindow(screen, palettes, () => {
-  for (const v of [wave, echo, out]) v.repaint();
-});
-
-function updateToolbar(): void {
-  startBox.update();
-  lengthBox.update();
-  snapButton.on = wave.snap;
-  hear.on = app.live.playing && app.auditioning;
-  if (recordButton) {
-    recordButton.on = !!recorder;
-    if (!recorder) recordButton.text = 'RECORD';
-  }
-  if (nameLabel.textContent !== app.name) {
-    nameLabel.textContent = app.name;
-    setTip(nameLabel, app.name);
-  }
-}
-
 app.onError = fail;
 app.onChange = (what: Change) => {
-  if (what === 'source') wave.loaded();
-  if (what === 'source' || what === 'params' || what === 'preset') {
-    for (const p of panels) p.update();
-    presets.update();
-  }
-  // the sung note is known once it is rendered
-  if (what === 'rendered') panels[0]!.update();
-  if (what === 'source' || what === 'selection' || what === 'transport') updateToolbar();
-  if (what === 'transport' || what === 'source') out.transport();
+  tell(what);
   if (what !== 'rendered' && what !== 'transport') save();
 };
 
@@ -385,7 +329,7 @@ const SEP: Item = {};
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const cmd = mac ? '⌘' : 'Ctrl+';
 const MENUS: { title: string; items: () => Item[] }[] = [
-  { title: 'ECHOLALIA', items: () => [{ label: 'About ECHOLALIA…', action: about }, { label: 'Colours…', action: () => colours.toggle() }] },
+  { title: 'ECHOLALIA', items: () => [{ label: 'About ECHOLALIA…', action: about }] },
   {
     title: host ? 'Word' : 'File',
     items: () => host ? [
@@ -393,6 +337,7 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: 'Hold this word', key: 'H', checked: host.extras.hold, action: () => host.setExtra('hold', !host.extras.hold) },
       SEP,
       { label: 'Save settings as a preset…', action: () => void presets.save() },
+      { label: 'Delete this preset…', action: () => void presets.remove(), disabled: !presets.removable },
     ] : [
       { label: 'Load a recording…', key: 'O', action: chooseFile },
       { label: recorder ? 'Stop recording' : 'Record', key: 'R', action: () => void record() },
@@ -400,6 +345,7 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       SEP,
       { label: 'Export WAV…', key: 'E', action: () => void exportDialog() },
       { label: 'Save settings as a preset…', action: () => void presets.save() },
+      { label: 'Delete this preset…', action: () => void presets.remove(), disabled: !presets.removable },
     ],
   },
   {
@@ -411,6 +357,9 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: 'Next ending', key: ']', action: () => step(1) },
       { label: 'Previous ending', key: '[', action: () => step(-1) },
       { label: 'Select everything', action: () => app.select({ start: 0, end: app.frames }) },
+      SEP,
+      { label: 'Zoom to the fragment', key: 'Z', action: () => shown?.wave.focusSelection() },
+      { label: 'Zoom out to everything', key: '⇧Z', action: () => shown?.wave.fit() },
     ],
   },
   {
@@ -419,7 +368,15 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: app.live.playing && !app.auditioning ? 'Stop' : 'Play', key: 'Space', action: () => app.toggle() },
       { label: 'Hear the fragment', key: 'A', action: audition },
       { label: 'Loop the cascade', key: 'L', checked: app.looping, action: () => app.setLooping(!app.looping) },
-      { label: 'Tap the tempo', key: 'T', action: () => time.tap(), disabled: !!host?.hostTempo },
+      { label: 'Tap the tempo', key: 'T', action: () => tapper.tap(), disabled: !!host?.hostTempo },
+    ],
+  },
+  {
+    title: 'Look',
+    items: () => [
+      ...LOOKS.map((l) => ({ label: l.name, checked: l === look, action: () => choose(l) })),
+      SEP,
+      { label: 'Colours of Pixels…', action: () => shown?.colours?.(), disabled: !shown?.colours },
     ],
   },
   { title: 'Help', items: () => [{ label: 'How to…', key: '?', action: help }, { label: 'Keys…', action: keys }, { label: 'Source code', action: () => window.open(REPO, '_blank', 'noopener') }] },
@@ -486,7 +443,8 @@ const HOW_TO_CATCH = `<b>How to</b><br>
     2. The host can press it for you: automate CATCH, or send the plugin any MIDI note.<br>
     3. The word stays here to work on. Press PLAY to loop it while you change things, step through ◀ ENDINGS ▶, or drag across the waveform.<br>
     4. HOLD keeps this word. Every CATCH then says it again at once, and it is saved with the song.<br>
-    5. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br><br>
+    5. Try the presets, then drag the repetitions up and down to write your own melody.<br>
+    6. Tired of this face? There are others under Look.<br><br>
     Set KEY to the key of the song and the scales stay in it, whichever note was sung. The tempo comes from the host.<br>
     For the repetitions alone, on a bus of their own, turn MIX all the way to the right.`;
 function help(): void {
@@ -496,8 +454,9 @@ function help(): void {
     1. LOAD, RECORD or drop in a recording. ECHOLALIA listens for held syllables and picks one.<br>
     2. Not the right one? Step through them with ◀ ENDINGS ▶, or drag across the waveform. HEAR IT plays just that piece.<br>
     3. Press Space. It loops while you work, and every change is heard at once.<br>
-    4. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br>
-    5. EXPORT. The cascade may run on past the end of the recording: so does the file.<br><br>
+    4. Try the presets, then drag the repetitions up and down to write your own melody.<br>
+    5. EXPORT. The cascade may run on past the end of the recording: so does the file.<br>
+    6. Tired of this face? There are others under Look.<br><br>
     Set KEY to the key of the song and the scales stay in it, whichever note was sung.<br>
     TAPE changes speed with pitch. STRETCH does not. For one voice or one instrument leave the method on AUTO.`,
     [{ label: 'OK', value: true, isDefault: true }],
@@ -546,9 +505,9 @@ const KEYS: Record<string, () => void> = {
   a: audition,
   ...(host ? { c: () => press(host), h: () => host.setExtra('hold', !host.extras.hold) } : { o: chooseFile, r: () => void record(), e: () => void exportDialog() }),
   l: () => app.setLooping(!app.looping),
-  t: () => time.tap(),
-  z: () => wave.focusSelection(),
-  Z: () => wave.fit(),
+  t: () => tapper.tap(),
+  z: () => shown?.wave.focusSelection(),
+  Z: () => shown?.wave.fit(),
   '[': () => step(-1),
   ']': () => step(1),
   '?': help,
@@ -627,6 +586,7 @@ async function restore(): Promise<void> {
   }
   show(demoVoice(), DEMO_NAME, saved?.selection);
 }
+wear(look);
 if (host) {
   host.start({
     params: (p) => app.adopt(p),
@@ -634,24 +594,16 @@ if (host) {
       show(audio, name, clampFragment(selection, audio.channels[0]!.length, audio.sampleRate));
       if (name !== DEMO_NAME) say('Caught. Change what you like, then press PLAY; HOLD keeps this word.', 8);
     },
-    extras: () => updateExtras(),
+    extras: () => tell('extras'),
     session: (id) => {
       app.preset = presets.find(id) ?? null;
       app.onChange('preset');
     },
   });
-  updateExtras();
 } else void restore();
-updateToolbar();
-out.transport();
-// the canvases draw text: draw again once the fonts are here (the loop below does)
-void Promise.all([document.fonts.load('10px Tiny5'), document.fonts.load('7px Silkscreen')]);
 
 function frame(): void {
-  wave.draw();
-  echo.draw();
-  out.draw();
-  if (recorder && recordButton) recordButton.text = `STOP ${recorder.seconds.toFixed(1)}`;
+  shown?.draw();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

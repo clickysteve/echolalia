@@ -4,42 +4,33 @@
  * across it to draw the melody.
  */
 import type { App } from '../app/app';
-import { MAX_SEMITONES, noteName } from '../engine';
+import { MAX_SEMITONES } from '../engine';
 import { Surface, type Tone } from './canvas';
-import { localPoint, setTip, trackDrag } from './dom';
+import { setTip } from './dom';
+import { Melody, MELODY_LABEL, semitoneText, type Point } from './melody';
+import { Facts } from './settings';
 
 const LEFT = 26;
 const RIGHT = 6;
 const TOP = 12;
 const PAN = 15;
 
-export const semitoneText = (st: number): string => (st > 0 ? '+' : st < 0 ? '−' : '') + String(Math.round(Math.abs(st) * 100) / 100);
-
-export class EchoView {
-  private s: Surface;
+export class EchoView extends Melody {
   /** semitones shown either way */
   private range = 15;
-  private dragging = false;
-  private focus = 0;
-  private hover = -1;
-  private idleAt = 0;
+  protected override near = 14;
+  private readonly story: Facts;
 
   constructor(
     parent: HTMLElement,
     rect: [number, number, number, number],
-    private app: App,
+    app: App,
     /** where to write how it was made and how long it is */
     private facts: HTMLElement,
   ) {
-    this.s = new Surface(parent, ...rect, 'Repetitions: pitch over time. Left and right choose one, up and down change its pitch');
-    const e = this.s.el;
-    e.style.cursor = 'ns-resize';
-    setTip(e, 'Drag up or down to change the pitch of a repetition; drag across to draw a melody. Shift: tenths of a semitone. Double-click: back to the original pitch. Keys: ← → choose, ↑ ↓ change.');
-    e.addEventListener('pointerdown', (ev) => this.press(ev));
-    e.addEventListener('pointermove', (ev) => (this.hover = this.at(localPoint(e, ev).x)));
-    e.addEventListener('pointerleave', () => (this.hover = -1));
-    e.addEventListener('dblclick', () => this.focus >= 0 && this.app.setPitch(this.focus, 0));
-    e.addEventListener('keydown', (ev) => this.key(ev));
+    super(new Surface(parent, ...rect, MELODY_LABEL), app);
+    this.story = new Facts(app);
+    setTip(this.s.el, 'Drag up or down to change the pitch of a repetition; drag across to draw a melody. Shift: tenths of a semitone. Double-click: back to the original pitch. Keys: ← → choose, ↑ ↓ change.');
   }
 
   repaint(): void {
@@ -55,12 +46,16 @@ export class EchoView {
   private get mid(): number {
     return (TOP + this.s.h - PAN) / 2;
   }
-  private get unit(): number {
+  protected get unit(): number {
     return (this.s.h - PAN - TOP) / (2 * this.range);
   }
 
+  protected y(st: number): number {
+    return this.mid - st * this.unit;
+  }
+
   /** The repetition under x: the last one that has begun. */
-  private at(x: number): number {
+  protected hit({ x }: Point): number {
     const v = this.span();
     if (!v) return -1;
     const f = v.t0 + (x - LEFT) * v.per;
@@ -70,58 +65,11 @@ export class EchoView {
     return i;
   }
 
-  private press(ev: PointerEvent): void {
-    if (ev.button !== 0 || !this.app.rendered) return;
-    ev.preventDefault();
-    this.s.el.focus();
-    const p0 = localPoint(this.s.el, ev);
-    this.focus = this.at(p0.x);
-    const grabbed = this.app.rendered.plan.reps[this.focus]!.semitones;
-    // grabbing near a sound moves it from where it is; grabbing far away brings it here
-    const offset = Math.abs(p0.y - (this.mid - grabbed * this.unit)) < 14 ? p0.y - (this.mid - grabbed * this.unit) : 0;
-    const set = (x: number, y: number, fine: boolean): void => {
-      if (y < TOP - 6 || y > this.s.h - PAN + 6) this.range = MAX_SEMITONES + 2;
-      const raw = (this.mid - (y - offset)) / this.unit;
-      const st = Math.max(-MAX_SEMITONES, Math.min(MAX_SEMITONES, fine ? Math.round(raw * 10) / 10 : Math.round(raw)));
-      const to = this.at(x);
-      // a quick stroke skips repetitions: fill in the ones it passed over
-      const from = this.focus;
-      const dir = Math.sign(to - from);
-      const start = this.app.params.pattern === 'custom' ? this.app.params.custom[from]! : st;
-      for (let i = from + dir; dir && i !== to; i += dir) this.app.setPitch(i, Math.round(start + ((st - start) * (i - from)) / (to - from)));
-      this.focus = to;
-      this.app.setPitch(to, st);
-    };
-    this.dragging = true;
-    let began = offset === 0;
-    if (began) set(p0.x, p0.y, ev.shiftKey);
-    trackDrag(
-      ev,
-      this.s.el,
-      ({ dx, dy, ev: e }) => {
-        if (!began && Math.abs(dx) + Math.abs(dy) < 3) return;
-        began = true;
-        set(p0.x + dx, p0.y + dy, e.shiftKey);
-      },
-      () => (this.dragging = false),
-    );
+  protected override across(p: Point): number {
+    return this.hit(p);
   }
-
-  private key(ev: KeyboardEvent): void {
-    const { rendered, params } = this.app;
-    if (!rendered || ev.metaKey || ev.ctrlKey) return;
-    const n = params.repeats;
-    this.focus = Math.min(this.focus, n - 1);
-    const k = ev.key;
-    if (k === 'ArrowRight') this.focus = Math.min(n - 1, this.focus + 1);
-    else if (k === 'ArrowLeft') this.focus = Math.max(0, this.focus - 1);
-    else if (k === 'ArrowUp' || k === 'ArrowDown') {
-      const now = rendered.plan.reps[this.focus]?.semitones ?? 0;
-      const st = now + (k === 'ArrowUp' ? 1 : -1) * (ev.shiftKey ? 0.1 : 1);
-      this.app.setPitch(this.focus, Math.round(Math.max(-MAX_SEMITONES, Math.min(MAX_SEMITONES, st)) * 10) / 10);
-    } else return;
-    ev.preventDefault();
-    ev.stopPropagation();
+  protected override reach(y: number): void {
+    if (y < TOP - 6 || y > this.s.h - PAN + 6) this.range = MAX_SEMITONES + 2;
   }
 
   draw(): void {
@@ -147,7 +95,7 @@ export class EchoView {
     s.text('L', LEFT - 5, base + 7, 'ink', { tiny: true, align: 'right' });
     s.text('R', LEFT - 5, h - 1, 'ink', { tiny: true, align: 'right' });
 
-    const pos = app.live.playing && !app.auditioning ? app.live.position : (app.live.sounding ?? -1);
+    const pos = this.position;
     const shape = (peaks: Float32Array, x0: number, x1: number, st: number, gain: number, tone: Tone, role: 'echo' | 'fragment'): void => {
       const cy = y(st);
       const a = Math.floor(x0);
@@ -181,16 +129,14 @@ export class EchoView {
       const x0 = Math.round(x(rep.start));
       const cy = y(rep.semitones);
       const now = pos >= rep.start && pos < rep.start + rep.length;
-      const lit = now || rep.index === this.hover || (document.activeElement === s.el && rep.index === this.focus);
+      const lit = now || this.lit(rep.index);
       g.fillStyle = s.color('paper');
       g.fillRect(x0 - 1, cy - 12, 3, 25);
       g.fillStyle = s.color(now ? 'activity' : 'echo');
       g.fillRect(x0, cy - 12, lit ? 2 : 1, 25);
       if (!crowded || lit) {
         // the note itself where it is known; the distance too, for the one in hand
-        const st = semitoneText(rep.semitones);
-        const name = plan.sung === null ? '' : noteName(Math.round(plan.sung) + rep.semitones, app.params.key);
-        const text = name && lit ? `${name} ${st}` : name || st;
+        const text = this.name(rep.semitones, lit);
         s.g.font = '10px Tiny5, sans-serif';
         const tw = Math.ceil(s.g.measureText(text).width);
         const ty = cy - 14 < 9 ? cy + 22 : cy - 14;
@@ -211,11 +157,7 @@ export class EchoView {
         g.fillRect(px, TOP, 1, h - TOP);
       }
     }
-    const over = (plan.wetEnd - app.frames) / plan.sampleRate;
-    const how = { tape: 'TAPE', voice: 'STRETCH: VOICE', chord: 'STRETCH: CHORD', grain: 'STRETCH: GRAIN' }[r.method];
-    const facts = [how, `${((plan.wetEnd - plan.wetStart) / plan.sampleRate).toFixed(2)} S`, ...(plan.dry.length === 1 && over > 0.005 ? [`${over.toFixed(2)} S PAST THE END`] : [])];
-    if (!app.busy) this.idleAt = performance.now();
-    const text = performance.now() - this.idleAt > 300 ? 'WORKING IT OUT…' : facts.join(' · ');
+    const { text } = this.story;
     if (this.facts.textContent !== text) this.facts.textContent = text;
   }
 }

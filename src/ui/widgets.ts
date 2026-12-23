@@ -253,6 +253,13 @@ export interface RangeOpts {
   editText?: (v: number) => string;
   /** bipolar (PAN): the fill grows from this point, which is marked (0.5 = the centre) */
   origin?: number;
+  /** the smallest useful step, for whole numbers (default 0.01) */
+  step?: number;
+  /** a knob: a drag moves the value by this much, from where it is */
+  turn?: (dx: number, dy: number) => number;
+  /** draws itself, in place of the bar */
+  look?: (v: number, text: string) => void;
+  cls?: string;
 }
 
 const pctParse = (t: string): number | null => (NUMBER_TEXT.test(t) ? Math.max(0, Math.min(1, Number(t) / 100)) : null);
@@ -263,22 +270,24 @@ const pctParse = (t: string): number | null => (NUMBER_TEXT.test(t) ? Math.max(0
  */
 export class RangeBar {
   el: HTMLDivElement;
-  private fill: HTMLDivElement;
-  private val: HTMLDivElement;
+  private fill: HTMLDivElement | null = null;
+  private val: HTMLDivElement | null = null;
   private entry: TextEntry;
   private entryEl: HTMLDivElement | null = null;
   constructor(parent: HTMLElement, rect: [number, number, number?, number?], private o: RangeOpts) {
-    this.el = el('div', 'range', parent, rect);
+    this.el = el('div', 'range' + (o.cls ? ` ${o.cls}` : ''), parent, rect);
     this.el.tabIndex = 0;
     this.el.setAttribute('role', 'slider');
     this.el.setAttribute('aria-label', o.label);
     this.el.setAttribute('aria-valuemin', '0');
     this.el.setAttribute('aria-valuemax', '100');
     setTip(this.el, o.tip + ' Double-click (or Return) to type a value.');
-    this.fill = el('div', 'fill fill-grey', this.el);
-    this.fill.style.left = '0';
-    if (o.origin !== undefined) el('div', 'origin', this.el).style.left = `${o.origin * 100}%`;
-    this.val = el('div', 'val', this.el);
+    if (!o.look) {
+      this.fill = el('div', 'fill fill-grey', this.el);
+      this.fill.style.left = '0';
+      if (o.origin !== undefined) el('div', 'origin', this.el).style.left = `${o.origin * 100}%`;
+      this.val = el('div', 'val', this.el);
+    }
     this.entry = new TextEntry(this.el, (ch) => /[0-9.\-]/.test(ch));
     const setFrom = (ev: PointerEvent, final: boolean) => {
       const p = localPoint(this.el, ev);
@@ -293,6 +302,14 @@ export class RangeBar {
         this.beginEdit();
         return;
       }
+      if (o.turn) {
+        const v0 = o.get();
+        trackDrag(ev, this.el, ({ dx, dy }) => {
+          o.set(Math.max(0, Math.min(1, v0 + o.turn!(dx, dy))), false);
+          this.update();
+        });
+        return;
+      }
       setFrom(ev, false);
       trackDrag(ev, this.el, ({ ev: e }) => setFrom(e, false), ({ ev: e }) => setFrom(e, true));
     });
@@ -302,7 +319,7 @@ export class RangeBar {
       'wheel',
       (ev) => {
         ev.preventDefault();
-        o.set(Math.max(0, Math.min(1, o.get() - Math.sign(ev.deltaY || -ev.deltaX) * 0.02)), true);
+        o.set(Math.max(0, Math.min(1, o.get() - Math.sign(ev.deltaY || -ev.deltaX) * Math.max(0.02, o.step ?? 0))), true);
         this.update();
       },
       { passive: false },
@@ -379,7 +396,7 @@ export class RangeBar {
   }
 
   private nudge(dir: number, big: boolean): void {
-    this.o.set(Math.max(0, Math.min(1, this.o.get() + dir * (big ? 0.1 : 0.01))), true);
+    this.o.set(Math.max(0, Math.min(1, this.o.get() + dir * Math.max(big ? 0.1 : 0.01, this.o.step ?? 0))), true);
     this.update();
   }
 
@@ -393,10 +410,13 @@ export class RangeBar {
   update(): void {
     const v = this.o.get();
     const from = this.o.origin ?? 0;
-    this.fill.style.left = `${Math.round(Math.min(v, from) * 100)}%`;
-    this.fill.style.width = `${Math.round(Math.abs(v - from) * 100)}%`;
     const t = this.o.format(v);
-    if (this.val.textContent !== t) {
+    if (this.fill) {
+      this.fill.style.left = `${Math.round(Math.min(v, from) * 100)}%`;
+      this.fill.style.width = `${Math.round(Math.abs(v - from) * 100)}%`;
+    }
+    this.o.look?.(v, t);
+    if (this.val && this.val.textContent !== t) {
       this.val.replaceChildren();
       el('span', '', this.val, undefined, t);
     }
@@ -438,7 +458,7 @@ export class NumBox {
   el: HTMLDivElement;
   private entry: TextEntry;
   private textEl: HTMLSpanElement | null = null;
-  constructor(parent: HTMLElement, rect: [number, number, number, number], private o: NumOpts) {
+  constructor(parent: HTMLElement, rect: [number, number, number?, number?], private o: NumOpts) {
     this.el = el('div', 'num', parent, rect);
     this.el.tabIndex = 0;
     this.el.setAttribute('role', o.entry ? 'textbox' : 'spinbutton');

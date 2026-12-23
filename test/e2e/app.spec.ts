@@ -13,6 +13,8 @@ const test = base.extend<{ app: Page }>({
     const problems: string[] = [];
     page.on('pageerror', (e) => problems.push(e.message));
     page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    // the look with the most in sight; looks.spec.ts has the others
+    await page.addInitScript(() => localStorage.setItem('echolalia.look', 'pixels'));
     await page.goto('/');
     await ready(page);
     await use(page);

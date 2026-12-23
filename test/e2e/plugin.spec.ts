@@ -13,7 +13,7 @@ interface Said {
 const SETTINGS = [6, 1, 97, 5, 250, 0, 0, 0, 1, 1, 0, 1, 0, 60, 14, 40, 0, 6, 60, 0, 0, 50, 0, 0];
 const STATE = [...SETTINGS, ...Array<number>(32).fill(0), 0, 0, 240, 0, 1];
 
-async function openPlugin(page: Page): Promise<void> {
+async function openPlugin(page: Page, look = 'pixels'): Promise<void> {
   await page.addInitScript(() => {
     const listeners: ((m: unknown) => void)[] = [];
     const said: unknown[] = [];
@@ -27,7 +27,7 @@ async function openPlugin(page: Page): Promise<void> {
   await page.route('**/take/*', (r) => r.fulfill({ body: Buffer.from(wave.buffer), contentType: 'application/octet-stream' }));
   await page.goto('/');
   await expect.poll(() => heard(page, 'ready')).toHaveLength(1);
-  await tell(page, { store: {}, version: '9.9.9', session: '', monitor: 0.5 });
+  await tell(page, { store: { 'echolalia.look': look }, version: '9.9.9', session: '', monitor: 0.5 });
   await tell(page, { set: STATE.map((v, i) => [i, v]), take: { id: 1, name: 'Caught', sampleRate: SR, channels: 1, start: 24000, end: 36000 }, transport: [false, 0, 0, -1] });
   await expect.poll(() => heard(page, 'render')).not.toHaveLength(0);
 }
@@ -87,4 +87,34 @@ test('plays through the host', async ({ page }) => {
   await expect(page.getByText('STOP', { exact: true })).toBeVisible();
   await page.getByText('HEAR IT', { exact: true }).click();
   await expect.poll(() => heard(page, 'play')).toMatchObject([{ cascade: true }, { cascade: false, src: 24000, length: 12000 }]);
+});
+
+for (const look of ['tongue', 'gob', 'throat'])
+  test(`${look}: catches, holds and plays`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await openPlugin(page, look);
+    await answer(page);
+    expect(await heard(page, 'shape')).toEqual([{ type: 'shape', width: 1440, height: 930 }]);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('CATCH').click();
+    await expect.poll(() => heard(page, 'catch')).toMatchObject([{ down: true }, { down: false }]);
+    await button('HOLD').click();
+    await expect(button('SAY IT')).toBeVisible();
+    await button('ON BEAT').click();
+    expect(await heard(page, 'set')).toMatchObject([{ index: 56, value: 1 }, { index: 59, value: 1 }]);
+    await expect(page.getByLabel('What to catch')).toBeVisible();
+    await expect(page.getByLabel('Longest catch')).toBeVisible();
+    for (const absent of ['LOAD…', 'RECORD', 'DEMO', 'EXPORT…', 'TAP']) await expect(button(absent).filter({ visible: true })).toHaveCount(0);
+    await button('PLAY').click();
+    await expect.poll(() => heard(page, 'play')).toMatchObject([{ cascade: true }]);
+    expect(errors).toEqual([]);
+  });
+
+test('another look gives the window another shape, and is remembered', async ({ page }) => {
+  await openPlugin(page);
+  await page.locator('#menubar .menu', { hasText: 'Look' }).click();
+  await page.locator('.dropdown .item', { hasText: 'The Big Gob' }).click();
+  expect((await heard(page, 'shape')).at(-1)).toEqual({ type: 'shape', width: 1440, height: 930 });
+  expect((await heard(page, 'store')).at(-1)).toMatchObject({ key: 'echolalia.look', value: 'gob' });
 });

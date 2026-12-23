@@ -21,7 +21,7 @@
  * only move the cursor and Enter or Space choose (the KITS list: nothing is chosen by passing
  * over it); without it, the selection follows the arrow keys, as in a native list box.
  */
-import { el, place, setTip } from './dom';
+import { el, place, setTip, view } from './dom';
 
 export interface GemOption {
   value: string;
@@ -308,7 +308,7 @@ export class GemSelect {
     pop.style.left = '0px';
     pop.style.top = '0px';
     const w = pop.offsetWidth;
-    const h = Math.min(pop.scrollHeight + 2, MAX_POPUP_HEIGHT);
+    const h = Math.min(pop.scrollHeight + 2, MAX_POPUP_HEIGHT * view.big);
     const v = placeVertical(top, bottom, h, viewH);
     pop.style.maxHeight = v.maxHeight + 'px';
     place(pop, placeHorizontal(left, w, viewW), v.y);

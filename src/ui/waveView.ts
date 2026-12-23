@@ -45,22 +45,26 @@ export function snapFrame(a: Audio, frame: number): number {
 }
 
 export class WaveView {
-  snap = true;
-  private s: Surface;
+  protected s: Surface;
   private from = 0;
   private to = 1;
-  private peaks: Peaks | null = null;
+  protected peaks: Peaks | null = null;
   private columns: Peaks | null = null;
   private columnsFor = '';
-  private gain = 1;
+  protected gain = 1;
+  /** the room above for the ticks and below for the endings */
+  protected readonly top: number = TOP;
+  protected readonly strip: number = STRIP;
 
   constructor(
     parent: HTMLElement,
     rect: [number, number, number, number],
-    private app: App,
-    private cb: { zoomed: () => void },
+    protected app: App,
+    /** whether edges go to zero crossings */
+    private snap: { on: boolean },
+    surface = (label: string): Surface => new Surface(parent, ...rect, label),
   ) {
-    this.s = new Surface(parent, ...rect, 'Waveform: drag to select the fragment to repeat');
+    this.s = surface('Waveform: drag to select the fragment to repeat');
     const e = this.s.el;
     setTip(e, 'Drag across the sound to repeat. Drag an edge to trim it, the middle to move it; click it to hear it alone. Click elsewhere to start PLAY there (LOOP off). Wheel: zoom; sideways or Shift: scroll.');
     e.addEventListener('pointerdown', (ev) => this.press(ev));
@@ -76,10 +80,10 @@ export class WaveView {
     const { rendered, frames } = this.app;
     return Math.max(1, frames, rendered && rendered.plan.dry.length === 1 ? rendered.plan.wetEnd : 0);
   }
-  private get per(): number {
+  protected get per(): number {
     return (this.to - this.from) / this.s.w;
   }
-  private x(frame: number): number {
+  protected x(frame: number): number {
     return (frame - this.from) / this.per;
   }
   private frame(x: number): number {
@@ -91,7 +95,6 @@ export class WaveView {
     const len = Math.min(this.extent, Math.max(min, to - from));
     this.from = Math.max(0, Math.min(this.extent - len, from));
     this.to = this.from + len;
-    this.cb.zoomed();
   }
 
   loaded(): void {
@@ -135,7 +138,7 @@ export class WaveView {
   // ---------------------------------------------------------------- hands
 
   private zone(p: { x: number; y: number }): 'start' | 'end' | 'inside' | 'strip' | 'outside' {
-    if (p.y >= this.s.h - STRIP) return 'strip';
+    if (p.y >= this.s.h - this.strip) return 'strip';
     const a = this.x(this.app.selection.start);
     const b = this.x(this.app.selection.end);
     // a selection only a few pixels wide keeps a middle to hold it by
@@ -165,7 +168,7 @@ export class WaveView {
     }
     const { start, end } = app.selection;
     const fixed = zone === 'start' ? end : zone === 'end' ? start : at;
-    const place = (f: number): number => (this.snap ? snapFrame(a, Math.max(0, Math.min(app.frames, f))) : f);
+    const place = (f: number): number => (this.snap.on ? snapFrame(a, Math.max(0, Math.min(app.frames, f))) : f);
     trackDrag(
       ev,
       this.s.el,
@@ -220,7 +223,7 @@ export class WaveView {
 
   // ---------------------------------------------------------------- drawing
 
-  private cols(): Peaks {
+  protected cols(): Peaks {
     const key = `${this.from}|${this.to}`;
     if (this.columns && this.columnsFor === key) return this.columns;
     const { w } = this.s;
@@ -259,11 +262,28 @@ export class WaveView {
   }
 
   draw(): void {
-    const { s, app } = this;
-    const g = s.begin();
-    if (!app.source || !this.peaks) return;
     // the timeline can shrink (fewer repetitions) or grow under a view that showed all of it
-    if (this.to > this.extent) this.view(this.from, this.to);
+    if (this.app.source && this.to > this.extent) this.view(this.from, this.to);
+    this.paint(this.s.begin());
+  }
+  /** Where the sound is now, in frames of the recording, or null. */
+  protected get playing(): number | null {
+    const { app } = this;
+    const plan = app.rendered?.plan;
+    const at = app.live.playing ? app.live.position : (app.live.sounding ?? -1);
+    if (at < 0) return null;
+    if (app.live.playing && app.auditioning) return app.selection.start + at;
+    return plan ? this.landing(at) : null;
+  }
+  /** Where in the recording a moment of the output is, if it is anywhere. */
+  protected landing(frame: number): number | null {
+    const { plan } = this.app.rendered!;
+    return outputToSource(plan, frame) ?? (plan.dry.length === 1 ? frame : null);
+  }
+
+  protected paint(g: CanvasRenderingContext2D): void {
+    const { s, app } = this;
+    if (!app.source || !this.peaks) return;
     const { w, h } = s;
     const bottom = h - STRIP;
     const mid = (TOP + bottom) / 2;
@@ -301,7 +321,7 @@ export class WaveView {
     if (plan) {
       g.fillStyle = s.color('echo');
       for (const r of plan.reps) {
-        const f = outputToSource(plan, r.start) ?? (plan.dry.length === 1 ? r.start : null);
+        const f = this.landing(r.start);
         if (f === null) continue;
         const x = Math.round(this.x(f));
         const tall = Math.max(2, Math.round((TOP - 2) * r.gain));
@@ -322,11 +342,8 @@ export class WaveView {
       const x = Math.round(this.x(app.cursor));
       s.dotted(x, TOP, bottom - TOP, true, 'ink', 2);
     }
-    const at = app.live.playing ? app.live.position : (app.live.sounding ?? -1);
-    if (at >= 0) {
-      const f = app.live.playing && app.auditioning ? app.selection.start + at : plan ? (outputToSource(plan, at) ?? (plan.dry.length === 1 ? at : null)) : null;
-      if (f !== null) this.playhead(Math.round(this.x(f)), TOP, bottom - TOP);
-    }
+    const at = this.playing;
+    if (at !== null) this.playhead(Math.round(this.x(at)), TOP, bottom - TOP);
   }
 
   private playhead(x: number, y: number, h: number): void {

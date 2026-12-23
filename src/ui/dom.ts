@@ -1,7 +1,7 @@
 /** Tiny DOM helpers for the fixed-coordinate "screen" (the same approach as emmm). */
 
-/** Current screen scale (logical px → CSS px). Set by main.ts. */
-export const view = { scale: 1 };
+/** Current screen scale (logical px → CSS px), and how large the look's pop-ups are. Set by main.ts. */
+export const view = { scale: 1, big: 1 };
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', parent?: HTMLElement | null, rect?: [number, number, number?, number?], text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);

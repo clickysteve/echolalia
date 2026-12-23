@@ -22,11 +22,27 @@ In the browser: <https://clickysteve.github.io/echolalia/>. In your DAW, on a ru
 2. Not the right one? Step through the others with **◀ ENDINGS ▶**, or drag across the waveform.
    Drag an edge to trim. **HEAR IT** plays just that piece.
 3. Press **Space**. It loops while you work, and you hear every change as you make it.
-4. Click through the **PRESETS**, then drag the shapes in **ECHO** up and down to write a melody.
+4. Click through the presets, then drag the mouths (or teeth, or lips) up and down to write a melody.
 5. **EXPORT** a WAV: everything, or the repetitions alone, lined up with the original.
 
 Your recording is never changed, and nothing leaves your browser. The last recording, the settings
 and your own presets are still there when you come back.
+
+### Four looks
+
+The **Look** menu changes the whole interface, even while it plays. All four have the same controls.
+
+| | |
+|---|---|
+| ![Long Tongue](docs/screenshot.png) **Long Tongue**: every repetition is a mouth on the tongue. | ![The Big Gob](docs/look-gob.png) **The Big Gob**: the upper teeth are the notes, the lower teeth the knobs. |
+| ![Down the Throat](docs/look-throat.png) **Down the Throat**: each repetition is one mouth further in. | ![Pixels](docs/look-pixels.png) **Pixels**: the original windows, in the colours you like. |
+
+In the first three the mouths open with the sound, and the big one is a button: press it to play (in the
+plugin: to catch). They keep still if your system asks for less movement.
+
+### What everything does
+
+The names are those of the windows in Pixels; the other looks use the same words.
 
 | Window | What it does |
 |---|---|
@@ -100,5 +116,5 @@ is a bug in npm 10: use `npx npm@11 install …`.
 ## Licence
 
 MIT (the plugin also contains JUCE, which has [terms of its own](docs/PLUGIN.md#licence)). The interface parts (`src/ui`: windows, buttons, menus, dialogs, tooltips, styles) began as
-[The Breakery](https://github.com/clickysteve/the-breakery)'s. Fonts: Tiny5 and Silkscreen (SIL Open
-Font License).
+[The Breakery](https://github.com/clickysteve/the-breakery)'s. Fonts: Tiny5, Silkscreen, Modak, Jost,
+Rubik, Rubik Mono One, Shrikhand and Outfit (SIL Open Font License).

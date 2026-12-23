@@ -818,3 +818,11 @@ canvas:focus-visible {
   font-size: 7px;
   line-height: 7px;
 }
+/* small print in a dialog */
+.mdialog .fine {
+  font-size: 9px;
+}
+#desk {
+  position: absolute;
+  inset: 0;
+}
