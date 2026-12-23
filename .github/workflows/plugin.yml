@@ -118,3 +118,24 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           sleep 5
           auval -v aufx Echl Amfs
+
+      # To try a branch without building it. Not notarised: release.yml does that.
+      - name: Pack for a try-out (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir tryout
+          cd build/Echolalia_artefacts/Release
+          for b in AU/Echolalia.component VST3/Echolalia.vst3 CLAP/Echolalia.clap; do
+            codesign --force --deep --sign - "$b"
+            codesign --verify --strict "$b"
+            lipo -archs "$b/Contents/MacOS/Echolalia"
+            ditto "$b" "$GITHUB_WORKSPACE/tryout/$(basename "$b")"
+          done
+          cd "$GITHUB_WORKSPACE" && ditto -c -k tryout Echolalia-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Echolalia-mac
+          path: Echolalia-mac.zip
+          retention-days: 14
