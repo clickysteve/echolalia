@@ -51,6 +51,8 @@ export class App {
   auditioning = false;
   onChange: (what: Change) => void = () => {};
   onError: (message: string) => void = () => {};
+  /** somebody chose another piece of the sound */
+  onSelect: () => void = () => {};
 
   private readonly renderer: RenderSide;
   private undos: Snapshot[] = [];
@@ -133,7 +135,7 @@ export class App {
     this.onChange('source');
   }
 
-  private allHits(): Hit[] {
+  allHits(): Hit[] {
     return (this.hits ??= this.source ? findHits(this.source) : []);
   }
   private suggestions(): Fragment[] {
@@ -291,6 +293,7 @@ export class App {
     this.selection = next;
     this.render();
     this.onChange('selection');
+    this.onSelect();
   }
 
   /** The next (1) or previous (-1) suggested ending. */

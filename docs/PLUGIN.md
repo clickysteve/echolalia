@@ -5,21 +5,24 @@ Windows and Linux. It is the same engine and the same window as the website, on 
 
 ## Use it
 
-Put it on a vocal track and play. When a phrase ends, its last held vowel is taken, and the cascade
-follows in the rhythm of the word until the singer is back.
+Put it on a track and press play in the song. As it comes, it goes round with the bars: **WORD** shows the last
+bar, with its beats and sixteenths, and the last sound in it is repeated from the next bar line on.
 
-**HOLD** keeps the word that is there. From then on it is said again every time, and it is saved with the
-song. It is also how to work on one word in peace: **PLAY** loops it while you change things, exactly as on
-the website (other endings, a trimmed selection, presets, a melody drawn in ECHO).
+To repeat something else, **click it** in the waveform, or drag across it. That sound is kept (**HOLD** goes on)
+and repeated in every bar, right after the place where it is. Trim it, step through the others with ◀ ▶, change
+the preset: it goes on meanwhile. Turn **HOLD** off, and it listens for the last sound again. A kept sound is
+saved with the song.
 
 ### WHEN: what sets it off
 
 | | |
 |---|---|
+| **BARS** | Round and round with the song, while it plays. **EVERY** is how long a round is, from 1/4 bar to 8 bars; **ON BEAT**, where it begins. **LAST SOUND** is a held syllable or a hit, whichever comes last; **LAST HIT** is a drum, and WHEN says which (only the **SNARES**, say); **THE END** is exactly the end of the round. Where there was nothing, it keeps quiet. **ON LINE**: a sound that you keep is repeated from the bar line on, instead of from its own place. |
 | **PHRASES** | The singer stops. It answers once it has been quiet for **GAP** (200 ms as it comes). |
-| **HITS** | Drum hits: all of them, or only **KICKS**, **SNARES** or **HATS**, so it works on a whole kit too. Each hit is repeated, from one step (the note length in TIME) after it. |
-| **BARS** | The bars of the song, while it plays: every 1/4 bar to every 8 bars, **ON BEAT** 1 to 8. The first repetition is on the grid. Takes the last word or hit since the bar line before; where there was nothing, it keeps quiet. With HOLD: the same word every time. |
+| **HITS** | Drum hits as they fall: all of them, or only **KICKS**, **SNARES** or **HATS**, so it works on a whole kit too. Each hit is repeated, from one step (the note length in TIME) after it. |
 | **BY HAND** | Only CATCH. |
+
+To hear the repetitions without the track under them, set **UNDER** to STOPS.
 
 **CATCH** works in all of them. Press it, automate **Catch**, or send the plugin any **MIDI note**. (Logic
 gives MIDI to audio effects only through automation, so automate there.)
@@ -30,7 +33,7 @@ gives MIDI to audio effects only through automation, so automate there.)
 | **EVERY**, **CHANCE** | Only every second phrase, every fourth hit... or only some of them. The dice belong to the place in the song, so a bounce is the same as what you heard. |
 | **LISTEN TO: SIDECHAIN** | It waits for the phrases or hits of another track, and repeats this one. |
 | **SENS** | How quiet a sound still counts. |
-| **GOES ON** | **ALL ITS REPEATS**: as set in TIME. **TO FILL**: round and round for 1/4 bar to 4 bars, ending on the grid. **UNTIL SUNG OVER**: all its repeats, but it makes room as soon as the singer is back (on a drum track: until the next hit). |
+| **GOES ON** | **ALL ITS REPEATS**: as set in TIME. **TO FILL**: round and round for 1/4 bar to 4 bars, ending on the grid. **UNTIL SUNG OVER**: all its repeats, but it makes room as soon as the singer is back (on a drum track: until the next hit). In BARS the song does not stop for it: a new round takes over. |
 | **OVERLAP** | On: a new cascade leaves the one before it alone. Off: it takes its place. |
 
 ### Some ways to use it
@@ -39,6 +42,7 @@ gives MIDI to audio effects only through automation, so automate there.)
 - **The snare makes the voice stutter.** On the voice: HITS, LISTEN TO: SIDECHAIN, SNARES, JUST NOW. Send the
   snare to the plugin's sidechain input (in Logic: the *Side Chain* menu at the top right of the plugin's window).
 - **Fills.** BARS, EVERY 4 BARS, ON BEAT 4, TO FILL 1/4 BAR.
+- **One word, every other bar.** BARS, EVERY 2 BARS, and click the word.
 - **Now and then.** PHRASES with CHANCE at 30%.
 
 ### What is caught

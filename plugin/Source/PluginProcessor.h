@@ -35,6 +35,8 @@ class EcholaliaProcessor final : public juce::AudioProcessor, private juce::Audi
   std::atomic<double> bpm{120};
   std::atomic<double> hostBpm{120};
   /** the host has given it another track to listen to */
+  /** where the song is, in quarter notes (not a number when it stands still), and how long its bars are */
+  std::atomic<double> songAt{std::nan("")}, songBar{4};
   std::atomic<bool> sideThere{false};
   /** somebody is looking: render the picture */
   std::atomic<bool> watched{false};

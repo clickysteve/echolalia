@@ -84,14 +84,25 @@ int main() {
       });
       check(m > 10 && r.live.take().name == "Caught", "CATCH by a MIDI note");
       EcholaliaProcessor own;
-      check(added(own, channels, block, 0, [](double, juce::MidiBuffer&) {}) > 10 && own.live.take().id == 4 && own.live.take().name == "Caught", "as it comes, it repeats the end of both phrases by itself");
+      set(own, EcholaliaProcessor::when, 0);
+      check(added(own, channels, block, 0, [](double, juce::MidiBuffer&) {}) > 10 && own.live.take().id == 4 && own.live.take().name == "Caught", "PHRASES: it repeats the end of both by itself");
     }
   {
     EcholaliaProcessor p;
     Head head;
     p.setPlayHead(&head);
-    added(p, 2, 512, 0, [](double, juce::MidiBuffer&) {});
+    added(p, 2, 512, 0, [&](double t, juce::MidiBuffer&) { head.ppq = t * 1.5; });
     check(p.hostTempo && std::abs(p.settings().params.bpm - 90) < 1e-9, "the tempo is the host's");
+    const Take t = p.live.take();
+    check(p.settings().when == When::bars && t.name == "Caught" && t.place && std::abs(t.audio->frames() - 128000) <= 1, "as it comes, it goes round with the bars of the song");
+    ::set(p, EcholaliaProcessor::hold, 1);
+    juce::MemoryBlock state;
+    p.getStateInformation(state);
+    EcholaliaProcessor q;
+    q.prepareToPlay(48000, 512);
+    q.setStateInformation(state.getData(), int(state.getSize()));
+    const Take u = q.live.take();
+    check(u.place && std::abs(u.place->ppq - t.place->ppq) < 1e-6 && u.place->bar == t.place->bar && u.selection.start == t.selection.start, "a kept sound knows its place in the bar when the song is opened again");
   }
   // a snare on the sidechain sets off what the track is playing
   for (const bool wide : {true, false}) {

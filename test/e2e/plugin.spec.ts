@@ -138,3 +138,26 @@ test('the next catch by itself keeps what can be undone', async ({ page }) => {
   });
   expect(after).toEqual([9, true, 6, 20000, false, true, 9]);
 });
+
+test('BARS: a loop with the lines of the song, and a click keeps the sound that is there', async ({ page }) => {
+  await openPlugin(page);
+  // one bar of 240 bpm, from its beginning
+  const take = { name: 'Caught', sampleRate: SR, channels: 1, start: 36000, end: 40000, place: [0, 4, 1, SR / 4] };
+  await tell(page, { set: [[extra('when'), 2]], take: { id: 2, ...take }, transport: [false, 0, 0, -1, true, 30000] });
+  await expect.poll(() => page.evaluate(() => window.echolalia.selection.start)).toBe(36000);
+  await expect(page.getByText('LAST SOUND', { exact: true })).toBeVisible();
+  await expect(page.getByText('UNTIL SUNG OVER')).toBeHidden();
+  expect((await heard(page, 'set')).filter((m) => m.index === extra('hold'))).toEqual([]);
+  if (process.env.SHOT4) await page.screenshot({ path: process.env.SHOT4 });
+  const wave = page.getByLabel('Waveform: drag to select the fragment to repeat');
+  const box = (await wave.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  expect((await heard(page, 'set')).at(-1)).toMatchObject({ index: extra('hold'), value: 1 });
+  await expect(page.getByRole('status')).toContainText('comes back in every round');
+  const chosen = await page.evaluate(() => window.echolalia.selection);
+  expect(chosen.start).toBeLessThan(20000);
+  await expect.poll(async () => (await heard(page, 'render')).at(-1)).toMatchObject({ take: 2, ...chosen });
+});

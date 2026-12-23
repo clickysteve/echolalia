@@ -61,7 +61,7 @@ export interface Extras {
   overlap: boolean;
 }
 /** As they are until the plugin says otherwise, and in its order. */
-const START: Extras = { hold: false, find: 'word', longest: 240, beat: false, listen: true, when: 'phrases', source: 'track', gap: 200, sens: 50, which: 'any', every: 1, bars: '1', onBeat: 1, chance: 100, lasts: 'sung', fill: '1', overlap: false };
+const START: Extras = { hold: false, find: 'word', longest: 240, beat: false, listen: true, when: 'bars', source: 'track', gap: 200, sens: 50, which: 'any', every: 1, bars: '1', onBeat: 1, chance: 100, lasts: 'sung', fill: '1', overlap: false };
 const EXTRAS = Object.keys(START) as (keyof Extras)[];
 const encodeExtra = (id: keyof Extras, v: Extras[keyof Extras]): number => (typeof v === 'string' ? (EXTRA_CHOICES[id as keyof typeof EXTRA_CHOICES] as readonly string[]).indexOf(v) : Number(v));
 function decodeExtra(id: keyof Extras, v: number): Extras[keyof Extras] {
@@ -83,10 +83,10 @@ interface FromHost {
   monitor?: number;
   /** settings that changed, by number */
   set?: [number, number | boolean][];
-  take?: { id: number; name: string; sampleRate: number; channels: number; start: number; end: number };
+  take?: { id: number; name: string; sampleRate: number; channels: number; start: number; end: number; place?: [number, number, number, number] };
   picture?: { take: number; serial: number; method: number; start: number; end: number; note: number | null; song: number; shapes: number[] };
-  /** playing, position, level, position of what sounds on the track, whether it hears something */
-  transport?: [boolean, number, number, number, boolean];
+  /** playing, position, level, position of what sounds on the track, whether it hears something, where the song is in the take */
+  transport?: [boolean, number, number, number, boolean, number];
 }
 
 export interface HostEvents {
@@ -94,6 +94,14 @@ export interface HostEvents {
   take(audio: Audio, name: string, selection: Fragment): void;
   extras(): void;
   session(id: string): void;
+}
+
+/** In quarter notes: where in a bar the take begins, how long bars and beats are; and frames per quarter note. */
+export interface Place {
+  from: number;
+  bar: number;
+  beat: number;
+  perBeat: number;
 }
 
 export class Host implements PlaybackSide, RenderSide {
@@ -104,6 +112,10 @@ export class Host implements PlaybackSide, RenderSide {
   sidechain = false;
   /** a phrase, a hit or a bar line, just now */
   hears = false;
+  /** BARS: where the song is in the loop that is shown, in frames, or -1 */
+  around = -1;
+  /** where in the bars of the song the take begins */
+  place: Place | null = null;
   version = '';
   session = '';
 
@@ -125,6 +137,7 @@ export class Host implements PlaybackSide, RenderSide {
   private readonly state: number[] = Array.from({ length: SIDECHAIN + 1 }, () => NaN);
   private take: { id: number; audio: Audio } | null = null;
   private serial = 0;
+  private asking = 0;
   private asked: { selection: Fragment; params: EchoParams } | null = null;
   private program: Program | null = null;
 
@@ -187,7 +200,7 @@ export class Host implements PlaybackSide, RenderSide {
     if (m.picture) this.draw(m.picture);
     if (m.transport) {
       const { playing } = this;
-      [this.playing, this.position, this.level, this.sounding, this.hears] = m.transport;
+      [this.playing, this.position, this.level, this.sounding, this.hears, this.around] = m.transport;
       if (playing !== this.playing) this.onPlayback();
     }
   }
@@ -238,12 +251,14 @@ export class Host implements PlaybackSide, RenderSide {
   // ---------------------------------------------------------------- what was caught
 
   private async load(t: NonNullable<FromHost['take']>): Promise<void> {
+    const mine = ++this.asking;
     const all = new Float32Array(await (await fetch(`take/${t.id}`)).arrayBuffer());
     const frames = all.length / t.channels;
-    // a newer one may have come meanwhile
-    if (this.take && this.take.id >= t.id) return;
+    // another one may have come meanwhile
+    if (mine !== this.asking) return;
     const audio: Audio = { sampleRate: t.sampleRate, channels: Array.from({ length: t.channels }, (_, c) => all.slice(c * frames, (c + 1) * frames)) };
     this.take = { id: t.id, audio };
+    this.place = t.place ? { from: t.place[0], bar: t.place[1], beat: t.place[2], perBeat: t.place[3] } : null;
     this.events?.take(audio, t.name, { start: t.start, end: t.end });
   }
 

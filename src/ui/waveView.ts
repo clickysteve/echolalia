@@ -5,6 +5,7 @@
  */
 import { snapToZeroCrossing } from '@slopfactory/core/sampler';
 import type { App } from '../app/app';
+import type { Place } from '../app/host';
 import { outputToSource, sourceToOutput, type Audio } from '../engine';
 import { Surface } from './canvas';
 import { localPoint, setTip, trackDrag } from './dom';
@@ -53,12 +54,13 @@ export class WaveView {
   private columns: Peaks | null = null;
   private columnsFor = '';
   private gain = 1;
+  private frames = 0;
 
   constructor(
     parent: HTMLElement,
     rect: [number, number, number, number],
     private app: App,
-    private cb: { zoomed: () => void },
+    private cb: { zoomed: () => void; /** a click takes the sound under it */ picks?: (frame: number) => void; /** the bars of the song */ place?: () => Place | null; /** where the song is, or -1 */ around?: () => number },
   ) {
     this.s = new Surface(parent, ...rect, 'Waveform: drag to select the fragment to repeat');
     const e = this.s.el;
@@ -96,6 +98,9 @@ export class WaveView {
 
   loaded(): void {
     const a = this.app.source!;
+    // round and round: the next time looks like this time, from where one was looking
+    const same = this.frames === a.channels[0]!.length && !!this.cb.place?.();
+    this.frames = a.channels[0]!.length;
     this.peaks = mip(a);
     this.columnsFor = '';
     let top = 0;
@@ -103,7 +108,7 @@ export class WaveView {
     for (const v of this.peaks.lo) top = Math.max(top, -v);
     // quiet recordings are drawn at a readable size
     this.gain = top > 0 ? Math.min(20, 0.95 / top) : 1;
-    this.fit();
+    if (!same) this.fit();
   }
   fit(): void {
     this.view(0, this.extent);
@@ -184,7 +189,7 @@ export class WaveView {
       ({ moved }) => {
         if (moved) return;
         if (zone === 'inside') void app.audition();
-        else if (zone === 'outside') app.setCursor(at);
+        else if (zone === 'outside') (this.cb.picks ?? ((f) => app.setCursor(f)))(at);
       },
     );
   }
@@ -278,6 +283,7 @@ export class WaveView {
       g.fillRect(endX, TOP, w - endX, bottom - TOP);
       s.dotted(Math.round(endX), TOP, bottom - TOP, true, 'ink', 2);
     }
+    this.bars(endX);
     g.fillStyle = s.color('fragment');
     g.fillRect(a, TOP, b - a, bottom - TOP);
     const fine = this.per < 1.5;
@@ -323,10 +329,37 @@ export class WaveView {
       const x = Math.round(this.x(app.cursor));
       s.dotted(x, TOP, bottom - TOP, true, 'ink', 2);
     }
+    const around = this.cb.around?.() ?? -1;
+    if (around >= 0 && !app.live.playing) {
+      g.fillStyle = s.color('ink');
+      g.fillRect(Math.round(this.x(around)), TOP, 1, bottom - TOP);
+    }
     const at = app.live.playing ? app.live.position : (app.live.sounding ?? -1);
     if (at >= 0) {
       const f = app.live.playing && app.auditioning ? app.selection.start + at : plan ? (outputToSource(plan, at) ?? (plan.dry.length === 1 ? at : null)) : null;
       if (f !== null) this.playhead(Math.round(this.x(f)), TOP, bottom - TOP);
+    }
+  }
+
+  /** The sixteenths, beats and bars of the song. */
+  private bars(endX: number): void {
+    const place = this.cb.place?.();
+    if (!place) return;
+    const { s } = this;
+    const { g, h } = s;
+    const bottom = h - STRIP;
+    const width = (0.25 * place.perBeat) / this.per;
+    const on = (at: number, of: number): boolean => Math.abs(at / of - Math.round(at / of)) < 1e-3;
+    for (let i = Math.ceil(place.from * 4 - 1e-3); ; i++) {
+      const at = i / 4;
+      const x = Math.round(this.x((at - place.from) * place.perBeat));
+      if (x > Math.min(endX, s.w)) break;
+      const beat = on(at, place.beat);
+      if (x < 0 || (!beat && width < 5)) continue;
+      if (on(at, place.bar)) {
+        g.fillStyle = s.color('ink');
+        g.fillRect(x, TOP, 1, bottom - TOP);
+      } else s.dotted(x, TOP, bottom - TOP, true, beat ? 'ink' : 'dim', beat ? 2 : 4);
     }
   }
 

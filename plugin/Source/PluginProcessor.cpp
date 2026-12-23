@@ -58,7 +58,7 @@ EcholaliaProcessor::EcholaliaProcessor()
   extras[longest] = ms("longest", "Longest", 20, 2000, 240);
   extras[beat] = toggle("beat", "On The Beat", false);
   extras[listen] = toggle("listen", "Listen", true);
-  extras[when] = choice("when", "When", {"Phrases", "Hits", "Bars", "By Hand"}, 0);
+  extras[when] = choice("when", "When", {"Phrases", "Hits", "Bars", "By Hand"}, 2);
   extras[source] = choice("source", "Listen To", {"Track", "Sidechain"}, 0);
   extras[gap] = ms("gap", "Gap", 50, 2000, 200);
   extras[sens] = percent("sens", "Sensitivity", 50);
@@ -176,6 +176,8 @@ void EcholaliaProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     }
   }
   hostTempo = told;
+  songAt = clock.playing ? clock.ppq : std::nan("");
+  songBar = clock.bar;
   clock.bpm = told ? hostBpm : bpm;
   if (n == 0) return;
 
@@ -279,6 +281,13 @@ void EcholaliaProcessor::getStateInformation(juce::MemoryBlock& out) {
       t->setAttribute("peak", peak);
       // the key of the song it was caught in: -1 when that was not clear
       if (take.songKnown) t->setAttribute("song", take.song ? take.song->root + (take.song->minor ? 12 : 0) : -1);
+      if (const auto& p = take.place) {
+        t->setAttribute("ppq", p->ppq);
+        t->setAttribute("bpm", p->bpm);
+        t->setAttribute("barAt", p->barAt);
+        t->setAttribute("bar", p->bar);
+        t->setAttribute("beat", p->beat);
+      }
       t->addTextElement(flac.toBase64Encoding());
     }
   }
@@ -332,7 +341,12 @@ void EcholaliaProcessor::setStateInformation(const void* data, int size) {
           const int k = t->getIntAttribute("song");
           song = k < 0 || k > 23 ? std::optional<Key>() : Key{k % 12, k >= 12};
         }
-        live.setTake(audio, {t->getIntAttribute("start"), t->getIntAttribute("end")}, t->getStringAttribute("name").toStdString(), song);
+        std::optional<Place> place;
+        if (t->hasAttribute("ppq")) {
+          const Place p{t->getDoubleAttribute("ppq"), t->getDoubleAttribute("bpm"), t->getDoubleAttribute("barAt"), t->getDoubleAttribute("bar"), t->getDoubleAttribute("beat")};
+          if (std::isfinite(p.ppq) && std::isfinite(p.barAt) && p.bpm > 1 && p.bpm < 2000 && p.bar > 0.01 && p.bar < 1000 && p.beat > 0.01 && p.beat < 1000) place = p;
+        }
+        live.setTake(audio, {t->getIntAttribute("start"), t->getIntAttribute("end")}, t->getStringAttribute("name").toStdString(), song, place);
       }
     }
   }

@@ -27,6 +27,19 @@ static constexpr bool kSlow = true;
 static constexpr bool kSlow = false;
 #endif
 
+/** The thread sanitizer is twenty times slower, and has nothing to find where there is one thread. */
+#if defined(__SANITIZE_THREAD__)
+static constexpr bool kThreadsOnly = true;
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+static constexpr bool kThreadsOnly = true;
+#else
+static constexpr bool kThreadsOnly = false;
+#endif
+#else
+static constexpr bool kThreadsOnly = false;
+#endif
+
 struct Run {
   Live live;
   LiveSettings s;
@@ -105,6 +118,91 @@ static Buffer joined(std::initializer_list<Buffer> parts) {
 }
 static Buffer quiet(double seconds) { return Buffer(size_t(seconds * SR), 0.f); }
 static bool near(double a, double b, double by) { return std::abs(a - b) <= by; }
+
+/** BARS: the song as a loop. */
+static void loops() {
+  {
+    // the bar as a loop, of drums that never stop: the last hit in it comes back on every bar line
+    const Buffer kit = demoDrums(SR);
+    Buffer beat(size_t(ms(2000)), 0.f);
+    std::copy(kit.begin(), kit.begin() + std::min(beat.size(), kit.size()), beat.begin());
+    const Buffer on = joined({beat, beat, beat, beat, beat});
+    const auto looped = [&](Which which) {
+      auto r = std::make_unique<Run>();
+      r->s.listen = true;
+      r->s.when = When::bars;
+      r->s.lasts = Lasts::untilSung;
+      r->s.which = which;
+      r->s.params.attack = 1;
+      r->s.params.repeats = 4;
+      return r;
+    };
+    const float* c[1] = {beat.data()};
+    const auto hits = findHits(c, 1, int(beat.size()), SR);
+    for (const Which which : {Which::any, Which::snare, Which::kick}) {
+      if (kThreadsOnly && which != Which::any) continue;
+      const auto r = looped(which);
+      r->s.find = which == Which::any ? Find::word : Find::hit;
+      r->go(on, {});
+      const Take t = r->live.take();
+      const Hit* last = nullptr;
+      for (const Hit& h : hits)
+        if ((which == Which::any || int(h.drum) == int(which) - 1) && h.f.start < ms(1920)) last = &h;
+      CHECK(last && t.audio && t.audio->frames() == ms(2000) && near(t.selection.start, last->f.start, ms(8)), "the last one in the bar: %d, not %d", t.selection.start, last ? last->f.start : -1);
+      CHECK(t.place && near(std::fmod(t.place->ppq, 4), 0, 1e-6) && t.whole, "and the take is the bar itself, all of it");
+      double worst = 0;
+      if (t.audio && t.audio->frames() == ms(2000))
+        for (int i = 0; i < ms(2000); i++) worst = std::max(worst, std::abs(double(t.audio->channels[0][size_t(i)]) - beat[size_t(i)]));
+      CHECK(worst < 1e-6, "to its very end: %g", worst);
+      // all four of them, a quarter of a second apart, although the drums go on
+      const auto at = firstDifference(r->out[0], on, 0);
+      CHECK(near(at, ms(2000), ms(3)), "from the bar line on: %d", at);
+      for (int k = 0; k < 4; k++) CHECK(firstDifference(r->out[0], on, ms(4000 + 250 * k)) < ms(4000 + 250 * k + 30), "%d is there", k);
+    }
+    // a sound that somebody picked: that one, in its own place, in every bar
+    for (const bool line : {false, true})
+      for (const bool wait : {true, false}) {
+        auto r = looped(Which::any);
+        r->go(joined({beat, beat}), {});
+        const Take t = r->live.take();
+        const int from = hits[2].f.start;
+        r->live.select({from, from + ms(100)}, t.id);
+        r->s.hold = true;
+        r->s.beat = line;
+        while (r->live.work([&] { return r->s; }, true)) {
+        }
+        r->live.quiet();
+        const Buffer nothing(size_t(ms(wait ? 6000 : 3000)), 0.f);
+        r->go(nothing, {}, wait);
+        const auto at = heardAt(*r, nothing);
+        // (the line that this starts on was dealt with before the sound was picked)
+        const int first = line ? 2000 : int(double(from) / SR * 1000) + 250;
+        CHECK(r->live.take().id == t.id && !at.empty() && near(at[0].first, first, 4), "kept, and said at %d: %s", first, text(at).c_str());
+        const int second = firstDifference(r->out[0], nothing, ms(2000 + first - 20));
+        if (wait) CHECK(near(second, ms(2000 + first), ms(4)), "and a bar later: %d", second);
+      }
+    // the host goes round one bar: each line counts once
+    if (!kThreadsOnly) {
+      auto r = looped(Which::any);
+      int count = 0, id = 0;
+      Buffer l = on, x = on;
+      for (int i = 0; i < int(on.size()); i += 480) {
+        Clock clock{true, (i % ms(2000)) / SR * 2, 120};
+        r->live.process(l.data() + i, x.data() + i, 480, r->s, clock, nullptr, 0, true);
+        if (r->live.take().id != id) count++, id = r->live.take().id;
+      }
+      CHECK(count == 5, "five bars, %d catches", count);
+    }
+    // choosing just as the next one is caught
+    {
+      auto r = looped(Which::any);
+      r->go(joined({beat, beat}), {});
+      const int before = r->live.take().id - 1;
+      r->live.select({ms(500), ms(600)}, before);
+      CHECK(r->live.take().id == before && r->live.take().selection.start == ms(500), "the choice counts");
+    }
+  }
+}
 
 /** Catching by itself. */
 static void triggers() {
@@ -499,6 +597,8 @@ int main() {
     // one step at most (the sanitizers make that ten times as long)
     CHECK(longest < 10, "prepare waited %.2f s", longest);
   }
+  // by itself: the ones above are measured against the clock
+  loops();
   apart.join();
   std::printf(failures ? "%d failed\n" : "live engine: all good\n", failures.load());
   return failures ? 1 : 0;

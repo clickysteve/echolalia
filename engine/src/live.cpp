@@ -7,8 +7,12 @@
 namespace echolalia {
 
 /** what is remembered, and what a catch keeps to look at and to change your mind in */
-static constexpr double kMemory = 12;
+static constexpr double kMemory = 20;
 static constexpr double kTake = 6;
+/** BARS keeps all of the loop, up to this */
+static constexpr double kLongestLoop = 18;
+/** a hit this close to the end of the loop is more likely the next one, played early */
+static constexpr double kTooClose = 0.05;
 /** how far back to look for the last word: far enough for a late finger */
 static constexpr double kListen = 3;
 /** the earliest that the first repetition of a new catch can come: time to render it */
@@ -74,6 +78,10 @@ void Live::prepare(double sampleRate, int ch) {
   hitAt = INT64_MIN / 2;
   returnedAt = INT64_MIN;
   rolling = false;
+  lineAt = INT64_MIN / 2;
+  chosenAt = INT64_MIN;
+  rest = {};
+  previous = {};
   turn = 0;
   quiet();
   player.setSource(nullptr);
@@ -93,7 +101,8 @@ void Live::prepare(double sampleRate, int ch) {
   for (const Buffer& c : current.audio->channels) audio->channels.push_back(resample(c, 0, ratio, n));
   current.selection = clampFragment(current.selection.start / ratio, current.selection.end / ratio, n, sampleRate);
   current.audio = audio;
-  current.id++;
+  current.whole = true;
+  current.id = ++made;
 }
 
 // ------------------------------------------------------------------ audio thread
@@ -276,15 +285,26 @@ void Live::onBars(int n, int64_t at, const LiveSettings& s, const Clock& clock) 
   if (!clock.playing || clock.bar <= 0) return;
   const double beat = (60 / clock.bpm) * rate;
   const double period = kBars[s.bars] * clock.bar;
+  if (s.hold && !heldLock.test_and_set(std::memory_order_acquire)) {
+    heldAt = held.at;
+    heldLead = held.lead;
+    heldLock.clear(std::memory_order_release);
+  }
+  // a sound that is kept comes back where it was in the bar, unless it is wanted on the line
+  const bool own = s.hold && !s.beat && heldAt;
   // long periods start where the song does
   const double bars = std::max(1.0, kBars[s.bars]);
   const double number = roundHalfUp(clock.barAt / clock.bar);
-  const double base = clock.barAt - (number - std::floor(number / bars) * bars) * clock.bar + std::fmod((s.on - 1) * clock.beat, std::max(period, clock.beat));
+  const double line = clock.barAt - (number - std::floor(number / bars) * bars) * clock.bar + std::fmod((s.on - 1) * clock.beat, std::max(period, clock.beat));
+  const double base = own ? *heldAt : line;
   const double grid = base + std::ceil((clock.ppq - base) / period - 1e-6) * period;
   const int64_t frame = at + int64_t(roundHalfUp((grid - clock.ppq) * beat));
-  const int64_t early = std::max(at, frame - int64_t(kAhead * rate));
+  const int64_t early = std::max(at, frame - int64_t(kAhead * rate) - (own ? heldLead : 0));
   if (early >= at + n || grid <= lastBar + 1e-6) return;
   lastBar = grid;
+  // the host went back to the start of its own loop: the line at its end was this very one
+  if (std::abs(double(frame - lineAt)) < std::min(0.1 * rate, 0.4 * period * beat)) return;
+  lineAt = frame;
   hitAt = early;
   if (s.chance < 100 && 100 * diceAt(int64_t(roundHalfUp(grid * 4))) >= s.chance) return;
   Clock c = clock;
@@ -294,7 +314,11 @@ void Live::onBars(int n, int64_t at, const LiveSettings& s, const Clock& clock) 
   t.cause = early;
   t.natural = frame;
   t.exact = true;
-  t.since = early - int64_t(period * beat);
+  t.loopFrom = frame - int64_t(roundHalfUp(period * beat));
+  t.loopTo = frame;
+  t.since = t.loopFrom;
+  // the track goes on all the time: it is the next one that takes over
+  if (t.s.lasts == Lasts::untilSung) t.s.lasts = Lasts::asSet;
   trigger(t);
 }
 
@@ -450,58 +474,110 @@ void Live::mix(float* L, float* R, int n, const LiveSettings& s) {
 
 // ------------------------------------------------------------------ background
 
-/** The last seconds before the trigger become the take. */
-bool Live::capture(const Trigger& t) {
-  const int n = int(std::min(int64_t(kTake * rate), t.at));
-  if (n < int(kMinFragmentSeconds * rate) + 1) return false;
+/** The track from `from` to `to`, silent from `upTo` on. */
+std::shared_ptr<Audio> Live::remembered(int64_t from, int64_t to, int64_t upTo) const {
   auto audio = std::make_shared<Audio>();
   audio->sampleRate = rate;
   for (int c = 0; c < channels; c++) {
-    Buffer b(size_t(n), 0.f);
-    for (int i = 0; i < n; i++) b[size_t(i)] = ring[c][size_t((t.at - n + i) & mask)];
+    Buffer b(size_t(to - from), 0.f);
+    for (int64_t i = from; i < std::min(to, upTo); i++) b[size_t(i - from)] = ring[c][size_t(i & mask)];
     audio->channels.push_back(std::move(b));
   }
+  return audio;
+}
+
+/** The last seconds before the trigger, or the whole loop, become the take. */
+bool Live::capture(const Trigger& t) {
+  // somebody has chosen something else since
+  if (t.own && t.at <= chosenAt.load()) return false;
+  const bool loop = t.loopFrom >= 0 || t.loopTo >= 0;
+  const int64_t from = std::max<int64_t>(0, loop ? std::max(t.loopFrom, t.loopTo - int64_t(kLongestLoop * rate)) : t.at - int64_t(kTake * rate));
+  const int n = int(t.at - from);
+  if (n < int(kMinFragmentSeconds * rate) + 1) return false;
+  const std::shared_ptr<Audio> audio = remembered(from, loop ? std::max(t.at, t.loopTo) : t.at, t.at);
   const int longest = int(roundHalfUp((t.s.longest / 1000) * rate));
   // frame of the take from which on it is new enough
-  const int64_t since = t.since == INT64_MIN ? INT64_MIN : t.since - (t.at - n);
+  const int64_t since = t.since == INT64_MIN ? INT64_MIN : t.since - from;
   Fragment f{n - longest, n};
   bool found = false;
+  const int heard = std::min(n, int(kListen * rate));
+  const float* tail[2] = {audio->channels[0].data() + n - heard, audio->channels.back().data() + n - heard};
+  const auto word = [&] {
+    EndingFinder finder(rate, channels);
+    finder.feed(tail, heard);
+    const std::vector<Fragment> all = finder.finish();
+    if (all.empty() || n - heard + all.back().end <= since) return false;
+    f.end = n - heard + all.back().end;
+    f.start = std::max(n - heard + all.back().start, f.end - longest);
+    return true;
+  };
+  const auto drum = [&] {
+    const std::vector<echolalia::Hit> all = findHits(tail, channels, heard, rate);
+    for (auto h = all.rbegin(); h != all.rend(); ++h) {
+      if (n - heard + h->f.end <= since) return false;
+      if (loop && t.s.find == Find::hit && t.s.which != Which::any && int(h->drum) != int(t.s.which) - 1) continue;
+      if (loop && h->f.start > heard - int(kTooClose * rate)) continue;
+      f.start = n - heard + h->f.start;
+      f.end = std::min(n - heard + h->f.end, f.start + longest);
+      return true;
+    }
+    return false;
+  };
   if (t.from >= 0) {
-    f = {int(std::max<int64_t>(0, n - (t.at - t.from))), int(n - (t.at - t.to))};
+    f = {int(std::max<int64_t>(0, t.from - from)), int(t.to - from)};
     found = f.length() > 0;
-  } else if (t.s.find != Find::now) {
-    const int heard = std::min(n, int(kListen * rate));
-    const float* from[2] = {audio->channels[0].data() + n - heard, audio->channels.back().data() + n - heard};
-    const auto recent = [&](const Fragment& g) { return n - heard + g.end > since; };
-    if (t.s.find == Find::word) {
-      EndingFinder finder(rate, channels);
-      finder.feed(from, heard);
-      const std::vector<Fragment> all = finder.finish();
-      if (!all.empty() && recent(all.back())) {
+  } else if (t.s.find == Find::word) {
+    found = word();
+    // a loop can be of anything: a hit after the last thing that could be a word is the last sound in it
+    if (loop) {
+      const Fragment sung = f;
+      const bool any = found;
+      found = drum();
+      if (any && (!found || f.start < sung.end)) {
+        f = sung;
         found = true;
-        f.end = n - heard + all.back().end;
-        f.start = std::max(n - heard + all.back().start, f.end - longest);
-      }
-    } else {
-      const std::vector<echolalia::Hit> all = findHits(from, channels, heard, rate);
-      if (!all.empty() && recent(all.back().f)) {
-        found = true;
-        f.start = n - heard + all.back().f.start;
-        f.end = std::min(n - heard + all.back().f.end, f.start + longest);
       }
     }
+  } else if (t.s.find == Find::hit) {
+    found = drum();
   } else {
     if (t.end >= 0) {
-      f.end = int(n - (t.at - t.end));
+      f.end = int(t.end - from);
       f.start = f.end - longest;
     }
     for (int i = std::max(0, f.start); i < f.end && !found; i++) found = std::abs(audio->channels[0][size_t(i)]) > kNothing || std::abs(audio->channels.back()[size_t(i)]) > kNothing;
   }
   if (t.own && !found) return false;
-  f = clampFragment(std::max(0, f.start), f.end, n, rate);
+  f = clampFragment(std::max(0, f.start), f.end, audio->frames(), rate);
+  std::optional<Place> place;
+  if (t.clock.playing) place = Place{t.clock.ppq - n * t.clock.bpm / 60 / rate, t.clock.bpm, t.clock.barAt, t.clock.bar, t.clock.beat};
+  const bool whole = audio->frames() <= n;
   const std::lock_guard<std::mutex> l(state);
   const auto counted = [](const NoteCount& c) { return *std::max_element(c.notes.begin(), c.notes.end()) > 0; };
-  current = {std::move(audio), f, "Caught", current.id + 1, keyOf(notes[counted(notes[0]) ? 0 : 1].notes), true};
+  previous = std::move(current);
+  current = {audio, f, "Caught", ++made, keyOf(notes[counted(notes[0]) ? 0 : 1].notes), true, place, whole};
+  rest = whole ? Rest() : Rest{current.id, from, from + audio->frames()};
+  return true;
+}
+
+/** The end of the loop, which had not been played yet when it was caught. */
+bool Live::complete() {
+  Rest r;
+  {
+    const std::lock_guard<std::mutex> l(state);
+    r = rest;
+  }
+  const int64_t upTo = now.load(std::memory_order_acquire);
+  if (!r.take || upTo < r.to) return false;
+  // unless that is so long ago that it has been written over
+  std::shared_ptr<Audio> audio = upTo - r.from < mask ? remembered(r.from, r.to, r.to) : nullptr;
+  const std::lock_guard<std::mutex> l(state);
+  for (Take* t : {&current, &previous})
+    if (t->id == r.take) {
+      if (audio) t->audio = audio;
+      t->whole = true;
+    }
+  if (rest.take == r.take) rest = {};
   return true;
 }
 
@@ -565,7 +641,14 @@ void Live::begin(const Trigger& t) {
 }
 
 void Live::publish(Picture p) {
-  Held next{p.cascade, p.take};
+  Held next{p.cascade, p.take, std::nullopt, 0};
+  const Plan& plan = p.cascade->plan;
+  if (const Take t = take(); t.id == p.take && t.place) {
+    // it was so far into the loop then, and the first repetition is so much later now
+    const double perFrame = 1 / 60.0 / rate;
+    next.at = t.place->ppq + plan.fragment.start * t.place->bpm * perFrame + (plan.wetStart - plan.fragment.start) * p.cascade->params.bpm * perFrame;
+  }
+  if (const auto& duck = p.cascade->program.duck) next.lead = std::max(0, plan.wetStart - int(duck->from));
   while (heldLock.test_and_set(std::memory_order_acquire)) {
   }
   std::swap(held, next);
@@ -610,6 +693,7 @@ bool Live::step(const std::function<LiveSettings()>& settings, bool watched) {
     }
     return true;
   }
+  if (complete()) return true;
   if (overhear()) return true;
   // nothing urgent: is the picture still true? (the serial first, so that it never claims too much)
   const int serial = serialWanted.load();
@@ -644,11 +728,17 @@ Take Live::take() const {
 
 void Live::select(Fragment f, int id) {
   const std::lock_guard<std::mutex> l(state);
-  if (!current.audio || (id && id != current.id)) return;
-  current.selection = clampFragment(f.start, f.end, current.audio->frames(), rate);
+  Take& t = id && id == previous.id ? previous : current;
+  if (!t.audio || (id && id != t.id)) return;
+  f = clampFragment(f.start, f.end, t.audio->frames(), rate);
+  if (f == t.selection) return;
+  t.selection = f;
+  chosenAt = now.load();
+  // chosen in the one before, just as the next one came: it is the choice that counts
+  if (&t == &previous) std::swap(previous, current);
 }
 
-void Live::setTake(std::shared_ptr<const Audio> audio, Fragment f, std::string name, std::optional<std::optional<Key>> song) {
+void Live::setTake(std::shared_ptr<const Audio> audio, Fragment f, std::string name, std::optional<std::optional<Key>> song, std::optional<Place> place) {
   if (!audio || audio->frames() < 1) return;
   if (audio->sampleRate != rate) {
     const double ratio = audio->sampleRate / rate;
@@ -660,7 +750,9 @@ void Live::setTake(std::shared_ptr<const Audio> audio, Fragment f, std::string n
   }
   const std::lock_guard<std::mutex> l(state);
   f = clampFragment(f.start, f.end, audio->frames(), rate);
-  current = {std::move(audio), f, std::move(name), current.id + 1, song.value_or(std::nullopt), song.has_value()};
+  current = {std::move(audio), f, std::move(name), ++made, song.value_or(std::nullopt), song.has_value(), place, true};
+  previous = {};
+  rest = {};
 }
 
 std::shared_ptr<const Picture> Live::picture() const {

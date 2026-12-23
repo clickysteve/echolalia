@@ -265,7 +265,8 @@ void EcholaliaEditor::timerCallback() {
     o->setProperty("session", processor.session);
     o->setProperty("monitor", live.monitor.load());
   }
-  if (const Take t = live.take(); t.audio && t.id != knownTake && (!knownTake || time - tookAt >= kBetweenTakes)) {
+  const Take taken = live.take();
+  if (const Take& t = taken; t.audio && t.whole && t.id != knownTake && (!knownTake || time - tookAt >= kBetweenTakes)) {
     knownTake = t.id;
     tookAt = time;
     auto* d = new juce::DynamicObject();
@@ -275,6 +276,11 @@ void EcholaliaEditor::timerCallback() {
     d->setProperty("channels", int(t.audio->channels.size()));
     d->setProperty("start", t.selection.start);
     d->setProperty("end", t.selection.end);
+    if (const auto& p = t.place) {
+      // for the lines: how long a beat is, and where in the bar this begins
+      const double from = std::fmod(p->ppq - p->barAt, p->bar);
+      d->setProperty("place", juce::Array<juce::var>{from < -1e-9 ? from + p->bar : std::max(0.0, from), p->bar, p->beat, 60 / p->bpm * t.audio->sampleRate});
+    }
     o->setProperty("take", d);
   }
   if (const auto p = live.picture(); p && p != knownPicture && p->take == knownTake && !p->shapes.empty()) {
@@ -293,7 +299,15 @@ void EcholaliaEditor::timerCallback() {
     d->setProperty("shapes", shapes);
     o->setProperty("picture", d);
   }
-  juce::Array<juce::var> transport{live.playing.load(), live.position.load(), rounded(live.level.load()), live.soundingTake.load() == knownTake ? live.sounding.load() : -1, live.hears.load()};
+  // BARS: where the song is in the loop that the window shows
+  int around = -1;
+  if (const double at = processor.songAt; taken.place && taken.id == knownTake && !std::isnan(at) && juce::roundToInt(EcholaliaProcessor::valueOf(processor.extra(EcholaliaProcessor::when))) == int(When::bars)) {
+    const double period = kBars[juce::jlimit(0, kBarCount - 1, juce::roundToInt(EcholaliaProcessor::valueOf(processor.extra(EcholaliaProcessor::bars))))] * processor.songBar;
+    const double in = std::fmod(at - taken.place->ppq, period);
+    const double frame = (in < 0 ? in + period : in) * 60 / taken.place->bpm * taken.audio->sampleRate;
+    if (frame < taken.audio->frames()) around = int(frame);
+  }
+  juce::Array<juce::var> transport{live.playing.load(), live.position.load(), rounded(live.level.load()), live.soundingTake.load() == knownTake ? live.sounding.load() : -1, live.hears.load(), around};
   if (const auto text = juce::JSON::toString(transport, true); text != knownTransport) {
     knownTransport = text;
     o->setProperty("transport", transport);

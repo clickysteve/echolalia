@@ -41,7 +41,7 @@ const host = await Host.connect();
 const H = 470 + (host ? EXTRA_H : 0);
 /** where the windows under WORD begin */
 const BELOW = H - 297;
-const GREETING = host ? 'Sing. It listens, and WHEN says what for.' : 'Pick the end of a word. Press Space.';
+const GREETING = host ? 'Press play in the song. The last sound in each bar is repeated. Click one in the waveform to repeat that instead.' : 'Pick the end of a word. Press Space.';
 
 // ------------------------------------------------------------------ screen
 const palettes = new Palettes();
@@ -269,7 +269,7 @@ async function doExport(): Promise<void> {
 
 // ------------------------------------------------------------------ WORD
 const word = new MWindow(screen, { title: 'WORD', role: 'word', x: 4, y: 19, w: 872, h: 150 });
-const wave = new WaveView(word.body, [5, 24, 860, 104], app, { zoomed: () => {} });
+const wave = new WaveView(word.body, [5, 24, 860, 104], app, { zoomed: () => {}, ...(host ? { picks: pick, place: () => host.place, around: () => (host.extras.when === 'bars' ? host.around : -1) } : {}) });
 const tool = (x: number, w: number, text: string, tip: string, onPress: (ev: PointerEvent) => void, cls = 'small'): Button => new Button(word.body, [x, 4, w, 16], text, { tip, cls, onPress });
 const ms = (frames: number): number => (frames / app.sampleRate) * 1000;
 const fromMs = (v: number): number => Math.round((v / 1000) * app.sampleRate);
@@ -290,7 +290,7 @@ function catchControls(h: Host): void {
   const hold = tool(78, 40, 'HOLD', 'Keep this word: from now on every CATCH says it again, at once. It is saved with the song. Key: H', () => h.setExtra('hold', !h.extras.hold));
   const what = new GemSelect(word.body, [121, 4, 70, 16], {
     label: 'What to catch',
-    tip: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. LAST HIT does that with drums. JUST NOW takes exactly what came before.',
+    tip: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. LAST HIT does that with drums. JUST NOW takes exactly what came before. In BARS: the last sound of any kind in each round, the last drum hit (WHEN says which drum), or exactly the end.',
     options: [
       { value: 'word', label: 'LAST WORD' },
       { value: 'hit', label: 'LAST HIT' },
@@ -300,16 +300,25 @@ function catchControls(h: Host): void {
   });
   el('div', 'label', word.body, [620, 8], 'UP TO');
   const longest = new NumBox(word.body, [647, 4, 46, 16], { label: 'Longest catch', tip: 'The longest piece that CATCH takes, in milliseconds. Drag or type.', min: 20, max: 2000, pxPerUnit: 1, get: () => Math.round(h.extras.longest), set: (v) => h.setExtra('longest', v), format: (v) => `${v} ms` });
-  const beat = tool(697, 44, 'ON BEAT', 'The first repetition waits for the grid of the song (the note length in TIME). Off: it keeps the rhythm of the word.', () => h.setExtra('beat', !h.extras.beat));
+  const beat = tool(697, 44, 'ON BEAT', 'The first repetition waits for the grid of the song (the note length in TIME). Off: it keeps the rhythm of the word. In BARS, for a sound that you keep: it is repeated from the bar line on. Off: from where it is in the bar.', () => h.setExtra('beat', !h.extras.beat));
   updateExtras = () => {
     const { extras } = h;
     catchButton.text = extras.hold ? 'SAY IT' : 'CATCH';
     hold.on = extras.hold;
+    const round = extras.listen && extras.when === 'bars';
+    what.setOptions([
+      { value: 'word', label: round ? 'LAST SOUND' : 'LAST WORD' },
+      { value: 'hit', label: 'LAST HIT' },
+      { value: 'now', label: round ? 'THE END' : 'JUST NOW' },
+    ]);
     what.value = extras.find;
     // a hit on this track is itself what is caught
     what.el.classList.toggle('off', extras.hold || (extras.listen && extras.when === 'hits' && extras.source === 'track'));
     longest.update();
-    beat.on = extras.beat;
+    // in BARS what it finds comes back on the line in any case; what one keeps, where it was
+    beat.text = round ? 'ON LINE' : 'ON BEAT';
+    beat.on = extras.beat || (round && !extras.hold);
+    beat.el.classList.toggle('off', round && !extras.hold);
     time.update();
     when?.update();
     const deaf = extras.listen && extras.source === 'side' && (extras.when === 'phrases' || extras.when === 'hits') && !h.sidechain;
@@ -363,6 +372,17 @@ function moveStart(start: number): void {
   const len = app.selection.end - app.selection.start;
   const s = Math.max(0, Math.min(app.frames - len, start));
   app.select({ start: s, end: s + len });
+}
+/** In the plugin, a click takes the word or hit that is there or right next to it; where there is none, what follows the click. */
+function pick(frame: number): void {
+  const longest = fromMs(host!.extras.longest);
+  const far = (f: Fragment): number => Math.max(f.start - frame, frame - f.end, 0);
+  const nearest = (all: Fragment[]): Fragment | undefined => [...all].sort((a, b) => far(a) - far(b))[0];
+  const listed = nearest(app.endings);
+  const hit = nearest(app.allHits().map((h) => ({ start: h.start, end: Math.min(h.end, h.start + longest) })));
+  const best = listed && (!hit || far(listed) <= far(hit)) ? listed : hit;
+  if (best && far(best) < fromMs(120)) app.select(best);
+  else app.select({ start: frame, end: frame + longest });
 }
 function step(dir: 1 | -1): void {
   if (app.stepEnding(dir)) wave.reveal();
@@ -565,10 +585,10 @@ function about(): void {
   );
 }
 const HOW_TO_CATCH = `<b>How to</b><br>
-    1. Play the track. When a phrase ends, its last vowel is taken, and the cascade follows in time until the singer is back.<br>
-    2. WHEN says what sets it off: the end of PHRASES, drum HITS (all, or only the snare), the BARS of the song, or only you, BY HAND. CATCH works in all of them. So do its automation, and any MIDI note.<br>
+    1. Play the song. WORD shows the last bar, and the last sound in it is repeated from the next bar line on.<br>
+    2. Click another sound in the waveform, or drag across it: that one is kept, and repeated in every bar. HOLD off: it listens for the last one again. WHEN says how long a round is. It can also wait for the end of PHRASES, for drum HITS, or only for you, BY HAND. CATCH works in all of them. So do its automation, and any MIDI note.<br>
     3. A snare can set off the voice: put the plugin on the voice, send the snare to its sidechain, choose HITS and LISTEN TO: SIDECHAIN.<br>
-    4. HOLD keeps this word and says it every time. It is saved with the song. It is also how to work on one word in peace: press PLAY to loop it.<br>
+    4. What HOLD keeps is saved with the song. UNDER: STOPS silences the track under the repetitions.<br>
     5. Try the presets, then drag the shapes in ECHO up and down to write your own melody.<br><br>
     The tempo comes from the host. KEY is found by listening for a while, or set it yourself.<br>
     For the repetitions alone, on a bus of their own, turn MIX all the way to the right.`;
@@ -723,6 +743,13 @@ async function restore(): Promise<void> {
   else show(demoVoice(), DEMO_NAME, saved?.selection);
 }
 if (host) {
+  app.onSelect = () => {
+    // what somebody picks is what they want to hear, and not the next thing that comes along
+    const { extras } = host;
+    if (extras.hold || !extras.listen || extras.when === 'hand') return;
+    host.setExtra('hold', true);
+    say(extras.when === 'bars' ? 'Kept: this sound comes back in every round. HOLD off: it listens for the last one again.' : 'Kept: this is what it says from now on. HOLD off: it listens again.', 12);
+  };
   host.start({
     params: (p) => app.adopt(p),
     take: (audio, name, selection) => {

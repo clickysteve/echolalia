@@ -6,9 +6,9 @@ import { GemSelect } from './gemSelect';
 import { Button, MWindow, NumBox, RangeBar } from './widgets';
 
 const MODES: [Extras['when'], string, string][] = [
+  ['bars', 'BARS', 'Round and round with the song, while it plays: WORD shows one round. The last sound in it is repeated from the bar line on. Or click or drag across a sound in WORD: that one is kept, and repeated in every round.'],
   ['phrases', 'PHRASES', 'When the singer stops: the last word comes back as soon as it has been quiet for GAP.'],
   ['hits', 'HITS', 'On drum hits: each one is repeated, from one step after it. Or put the drums on the sidechain, and they set off whatever is on this track.'],
-  ['bars', 'BARS', 'On the bars of the song, while it plays. Takes the last word or hit before that point; where there was none, it keeps quiet.'],
   ['hand', 'BY HAND', 'Only when CATCH is pressed, automated or sent a MIDI note. That works in all the others too.'],
 ];
 const BARS = ['1/4 BAR', '1/2 BAR', 'BAR', '2 BARS', '4 BARS', '8 BARS'];
@@ -36,7 +36,7 @@ export class WhenPanel {
     const everyLabel = label(body, 310, 8, 'EVERY');
     const every = new GemSelect(body, [341, 4, 84, 15], { label: 'How often', tip: 'All of them, or only some.', onChange: (v) => (x().when === 'bars' ? host.setExtra('bars', v as Extras['bars']) : host.setExtra('every', Number(v))) });
     const beatLabel = label(body, 433, 8, 'ON BEAT');
-    const beat = new NumBox(body, [473, 4, 26, 15], { label: 'On which beat', tip: 'The beat of the bar on which the first repetition falls.', min: 1, max: 8, pxPerUnit: 8, get: () => x().onBeat, set: (v) => host.setExtra('onBeat', Math.round(v)), format: (v) => String(Math.round(v)) });
+    const beat = new NumBox(body, [473, 4, 26, 15], { label: 'On which beat', tip: 'The beat of the bar on which each round begins, and so the repetitions of what it found.', min: 1, max: 8, pxPerUnit: 8, get: () => x().onBeat, set: (v) => host.setExtra('onBeat', Math.round(v)), format: (v) => String(Math.round(v)) });
     const chanceLabel = label(body, 509, 8, 'CHANCE');
     const chance = this.bar(body, [546, 4, 120, 15], 'chance', 'Chance', 'How many of those moments it takes. The dice belong to the place in the song: a bounce is the same as what you heard.', 0, 100, (v) => (v === 100 ? 'ALWAYS' : `${v}%`));
 
@@ -82,22 +82,24 @@ export class WhenPanel {
       source.value = e.source;
       which.value = e.which;
       fill.value = e.fill;
+      const round = when === 'bars';
       lasts.setOptions([
         { value: 'set', label: 'ALL ITS REPEATS' },
         { value: 'fill', label: 'TO FILL' },
-        { value: 'sung', label: ownHits() ? 'UNTIL THE NEXT HIT' : 'UNTIL SUNG OVER' },
+        // the song does not stop for it
+        ...(round ? [] : [{ value: 'sung', label: ownHits() ? 'UNTIL THE NEXT HIT' : 'UNTIL SUNG OVER' }]),
       ]);
-      lasts.value = e.lasts;
+      lasts.value = round && e.lasts === 'sung' ? 'set' : e.lasts;
       overlap.on = e.overlap;
       const alone = when === 'hand';
       const hears = when === 'phrases' || when === 'hits';
-      const returns = e.lasts === 'sung' && !ownHits();
+      const returns = e.lasts === 'sung' && !ownHits() && !round;
       const show = (on: boolean, ...all: HTMLElement[]): void => all.forEach((n) => n.classList.toggle('hidden', !on));
       const dim = (on: boolean, ...all: HTMLElement[]): void => all.forEach((n) => n.classList.toggle('off', on));
       show(!alone, everyLabel, every.el, chanceLabel, chance.el);
       show(when === 'bars', beatLabel, beat.el);
       show(hears, sourceLabel, source.el);
-      show(when === 'hits', which.el);
+      show(when === 'hits' || (round && e.find === 'hit' && !e.hold), which.el);
       show(when === 'phrases' || returns, gapLabel, gap.el);
       show(hears || returns, sensLabel, sens.el);
       show(e.lasts === 'fill', fill.el);
