@@ -368,6 +368,9 @@ const desk: Desk = {
   toggleTrim() {
     app.setTrim(!app.trim);
     save();
+    if (!app.trim) return;
+    const cut = app.trimStart / app.sampleRate;
+    say(cut ? `Trimmed: ${cut.toFixed(2)} s of silence at the start is skipped. Your recording is not changed.` : 'No silence before the sound: nothing to trim.', 10);
   },
   toggleSnap() {
     hands.snap.on = !hands.snap.on;

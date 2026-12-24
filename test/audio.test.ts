@@ -1,3 +1,4 @@
+import { soundStart } from '../src/audio/trim';
 import { decodeSample } from '@slopfactory/core/sampler';
 import { wavInfo } from '@slopfactory/core/export';
 import { describe, expect, it } from 'vitest';
@@ -51,5 +52,16 @@ describe('CHARACTER', () => {
 
   it('factory presets use characters that exist', () => {
     for (const p of FACTORY_PRESETS) expect(CHARACTER_IDS).toContain(p.params.character);
+  });
+});
+
+describe('soundStart', () => {
+  it('passes over hiss and a tick to the first sound that lasts', () => {
+    const sr = 48000;
+    const a = Float32Array.from({ length: 2 * sr }, (_, i) => (i >= sr ? 0.3 * Math.sin(i / 20) : 0.008 * Math.sin(i)));
+    a.fill(0.9, 0.2 * sr, 0.202 * sr);
+    const at = soundStart([a], 0, a.length, sr) / sr;
+    expect(at).toBeGreaterThan(0.97);
+    expect(at).toBeLessThanOrEqual(1);
   });
 });

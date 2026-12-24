@@ -46,6 +46,8 @@ export class App {
   looping = true;
   /** LOOP and export start at the first sound, not on the silence before it */
   trim = false;
+  /** where the sound of the recording begins, once it has been asked */
+  private opening: number | null = null;
   /** source frame PLAY starts from when not looping */
   cursor = 0;
   rendered: RenderReply | null = null;
@@ -115,6 +117,7 @@ export class App {
     this.playWhenReady = false;
     this.cursor = 0;
     this.hits = null;
+    this.opening = null;
     this.endings = this.suggestions();
     // nobody sings on it, but something is struck
     if (!this.endings.length && this.listen === 'words' && this.allHits().length) {
@@ -318,7 +321,7 @@ export class App {
     const { plan } = r;
     const sr = plan.sampleRate;
     let start = Math.max(0, plan.fragment.start - Math.round(LEAD_IN * sr));
-    if (this.trim && this.source) start = soundStart(this.source.channels, start, plan.fragment.end, sr);
+    start = Math.max(start, this.trimStart);
     return { start, end: Math.max(plan.wetEnd, plan.fragment.end) + Math.round(LEAD_OUT * sr) };
   }
 
@@ -332,7 +335,7 @@ export class App {
     this.auditioning = false;
     const loop = this.loop();
     try {
-      await this.live.play(r.program, loop ? loop.start : sourceToOutput(r.plan, this.cursor), loop);
+      await this.live.play(r.program, loop ? loop.start : sourceToOutput(r.plan, Math.max(this.cursor, this.trimStart)), loop);
     } catch (e) {
       this.onError(e instanceof Error ? e.message : String(e));
     }
@@ -364,6 +367,13 @@ export class App {
     this.looping = on;
     if (this.live.playing && !this.auditioning) this.live.setLoop(this.loop());
     this.onChange('transport');
+  }
+
+  /** The first frame that is shown and played: after the opening silence, with TRIM. Never past the selection. */
+  get trimStart(): number {
+    if (!this.trim || !this.source) return 0;
+    this.opening ??= soundStart(this.source.channels, 0, this.frames, this.sampleRate);
+    return Math.min(this.opening, this.selection.start);
   }
 
   setTrim(on: boolean): void {

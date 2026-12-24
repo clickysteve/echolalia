@@ -69,6 +69,8 @@ export class WaveView {
   protected readonly top: number = TOP;
   protected readonly strip: number = STRIP;
   private frames = 0;
+  /** where the view begins: past the opening silence, with TRIM */
+  private floor = 0;
 
   constructor(
     parent: HTMLElement,
@@ -105,8 +107,9 @@ export class WaveView {
 
   private view(from: number, to: number): void {
     const min = this.s.w / 4;
-    const len = Math.min(this.extent, Math.max(min, to - from));
-    this.from = Math.max(0, Math.min(this.extent - len, from));
+    const low = this.app.trimStart;
+    const len = Math.min(this.extent - low, Math.max(min, to - from));
+    this.from = Math.max(low, Math.min(this.extent - len, from));
     this.to = this.from + len;
   }
 
@@ -125,7 +128,8 @@ export class WaveView {
     if (!same) this.fit();
   }
   fit(): void {
-    this.view(0, this.extent);
+    this.floor = this.app.trimStart;
+    this.view(this.floor, this.extent);
   }
   /** Zoom so that the selection is comfortably in the middle. */
   focusSelection(): void {
@@ -278,6 +282,8 @@ export class WaveView {
   }
 
   draw(): void {
+    // TRIM switched, or the selection moved into what it had cut: show it all again
+    if (this.app.source && this.app.trimStart !== this.floor) this.fit();
     // the timeline can shrink (fewer repetitions) or grow under a view that showed all of it
     if (this.app.source && this.to > this.extent) this.view(this.from, this.to);
     this.paint(this.s.begin());

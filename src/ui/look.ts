@@ -97,7 +97,7 @@ export function fragmentNumbers(app: App, maxSeconds: number) {
 /** The words on the buttons of the recording, for every look. */
 export const TIPS = {
   load: 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O',
-  trim: 'Skip the silence at the start: LOOP and the export begin at the first sound.',
+  trim: 'Hide and skip the silence at the start: PLAY, LOOP and the export begin at the first sound. The recording is not changed.',
   record: 'Record from the microphone, after a count of three. Press again to stop. Key: R',
   demo: 'The built-in singer. Again: the built-in drummer.',
   catch: 'Take the end of the word that was just sung, and set its cascade off. The host can press it too: automate CATCH, or send any MIDI note. Key: C',
