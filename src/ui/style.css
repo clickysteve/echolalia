@@ -1,15 +1,14 @@
 /*
  * Slop Factory visual language (from The Breakery, shared with emmm): 1-bit Atari ST / Macintosh windows.
- * Black desktop, white windows with 1px black frames, bold titles in a tab with a slanted
- * right edge, dithered greys, inverted selections. Everything is drawn in a fixed logical
+ * Windows with 1px frames, bold titles in a tab with a slanted right edge, dithered greys,
+ * inverted selections; and, unless the palette has one ink only, a colour for each window. Everything is drawn in a fixed logical
  * coordinate space (the "screen") which is scaled to fit the browser window.
  */
 @import '@fontsource/tiny5/400.css';
 @import '@fontsource/silkscreen/400.css';
 
 :root {
-  /* Colour roles. These defaults are the Classic palette; Slop Factory Core's palettes override them
-     when another palette is chosen (src/ui/palette.ts). */
+  /* Colour roles. Placeholders: the chosen palette sets every one of them (src/ui/palettes.ts). */
   --desktop: #000;
   --ink: #000;
   --paper: #fff;
@@ -17,7 +16,11 @@
   --activity: #000;
   --selection: #000;
   --fragment: #000;
+  --low: #000;
   --echo: #000;
+  --high: #000;
+  /* the colour of the window something is in; menus and dialogs are in none */
+  --accent: var(--selection);
   --font: 'Tiny5', 'Geneva', 'Chicago', system-ui, sans-serif;
   --font-tiny: 'Silkscreen', 'Tiny5', monospace;
   /* 1-bit fills (2×2 logical-pixel cells) */
@@ -261,7 +264,7 @@ svg {
 }
 .num.inv,
 .inv {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--paper);
 }
 .num.selected {
@@ -302,12 +305,12 @@ svg {
   cursor: default;
 }
 .btn.on {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--paper);
 }
 .btn:active,
 .btn.pressed {
-  background: var(--ink);
+  background: var(--accent);
   color: var(--paper);
 }
 .range {
@@ -751,7 +754,7 @@ canvas:focus-visible {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
-  scrollbar-color: var(--ink) var(--paper);
+  scrollbar-color: var(--accent) var(--paper);
   outline: none;
 }
 .presetlist:focus-visible {
@@ -772,7 +775,7 @@ canvas:focus-visible {
   background-size: 4px 4px;
 }
 .presetlist .row.sel {
-  background: var(--selection);
+  background: var(--accent);
   color: var(--paper);
 }
 .presetlist .row .who {
@@ -802,9 +805,12 @@ canvas:focus-visible {
   position: relative;
   height: 16px;
   padding: 0 8px;
+  flex: none;
+  white-space: nowrap;
 }
 .mdialog .row .lbl {
-  width: 60px;
+  flex: none;
+  width: 44px;
 }
 .mdialog a {
   color: var(--ink);
@@ -818,6 +824,67 @@ canvas:focus-visible {
   font-size: 7px;
   line-height: 7px;
 }
+/* what dragging in ECHO draws, next to its title */
+.drawmode {
+  height: 12px;
+}
+.btn.drawmode {
+  font-size: 8px;
+  font-weight: 400;
+}
+
+/* ------------------------------------------------------------ palettes with more than one ink */
+:root[data-look='pixels']:not([data-mono]) .mwin .titlebar {
+  background: var(--accent);
+}
+:root[data-look='pixels']:not([data-mono]) .mwin .title {
+  color: var(--accent);
+}
+:root[data-look='pixels']:not([data-mono]) .facts {
+  color: var(--paper);
+}
+:root[data-look='pixels']:not([data-mono]) .range .fill {
+  background: var(--accent);
+}
+:root[data-look='pixels']:not([data-mono]) .num,
+:root[data-look='pixels']:not([data-mono]) .msel-arrow {
+  color: var(--accent);
+}
+:root[data-look='pixels']:not([data-mono]) .msel:not(.open) .msel-arrow {
+  background: var(--accent);
+}
+:root[data-look='pixels']:not([data-mono]) .num.inv,
+:root[data-look='pixels']:not([data-mono]) .num.selected {
+  color: var(--paper);
+}
+:root[data-look='pixels']:not([data-mono]) .bigbtn:not(.on) {
+  background: var(--accent);
+  color: var(--paper);
+}
+:root[data-look='pixels']:not([data-mono]) .bigbtn.on {
+  background: var(--ink);
+}
+:root[data-look='pixels']:not([data-mono]) .btn.rec:not(.on) {
+  color: var(--c-out);
+}
+:root[data-look='pixels']:not([data-mono]) #menubar .menu.logo:not(.open) {
+  color: var(--c-cascade);
+}
+/* a palette in the Colours menu, shown by its colours */
+.dropdown .chips {
+  display: flex;
+  align-self: center;
+  border: 1px solid var(--ink);
+}
+.dropdown .chips i {
+  width: 6px;
+  height: 6px;
+}
+
+/* WHEN: lit while something is heard */
+.lamp.lit {
+  background: var(--activity);
+}
 /* small print in a dialog */
 .mdialog .fine {
   font-size: 9px;
@@ -825,4 +892,9 @@ canvas:focus-visible {
 #desk {
   position: absolute;
   inset: 0;
+}
+
+/* the mouths come in their own colours */
+:root:not([data-look='pixels']) #menubar .menu.colours {
+  display: none;
 }

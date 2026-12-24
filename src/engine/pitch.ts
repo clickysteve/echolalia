@@ -1,72 +1,72 @@
 /** Pitch: ratios, keys, note names and the melodic patterns. The arithmetic is the engine's. */
-import { clamp, MAX_REPEATS, MAX_SEMITONES, SCALES, KEYS, type EchoParams, type Key, type Scale } from './params';
-import { doubles, engine, ints, scratch } from './wasm';
+import { ENUMS, MAX_REPEATS, NOTE_NAMES, SCALES, type EchoParams, type Scale } from './params';
+import { doubles, engine, scratch } from './wasm';
 
-type Tuning = Pick<EchoParams, 'scale' | 'key'>;
 const SCALE_IDS = Object.keys(SCALES) as Scale[];
 
 export const semitonesToRatio = (st: number): number => engine().ratioOf!(st);
 
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-export const isMinor = (key: Key): boolean => key.endsWith('m');
+export interface Key {
+  /** 0 = C .. 11 = B */
+  root: number;
+  minor: boolean;
+}
+/** What was heard in the recording: the fragment's note and the song's key, when they are clear. */
+export interface Tuning {
+  /** MIDI note number, with its fraction */
+  note: number | null;
+  song: Key | null;
+}
+export const UNTUNED: Tuning = { note: null, song: null };
 
-/** The scale in use: with a key set, the key says major or minor and `scale` only how many notes. */
-export const scaleOf = ({ scale, key }: Tuning): Scale => SCALE_IDS[engine().scaleUsed!(SCALE_IDS.indexOf(scale), KEYS.indexOf(key))]!;
+/** As they travel: a note is NaN for none; a key is 0..11 for C to B major, 12..23 for minor, -1 for none. */
+export const encodeKey = (k: Key | null): number => (k ? k.root + (k.minor ? 12 : 0) : -1);
+export const decodeKey = (v: number): Key | null => (v < 0 ? null : { root: v % 12, minor: v >= 12 });
+export const encodeTuning = (t: Tuning): [number, number] => [t.note ?? NaN, encodeKey(t.song)];
+
+export const noteName = (midi: number): string => `${NOTE_NAMES[((Math.round(midi) % 12) + 12) % 12]}${Math.floor(Math.round(midi) / 12) - 1}`;
+export const keyName = (k: Key): string => `${NOTE_NAMES[k.root]} ${k.minor ? 'MINOR' : 'MAJOR'}`;
 
 /**
- * Every note of the scale within reach, as semitones from the fragment, lowest first; null for
- * chromatic. `sung` is the fragment's own note (MIDI). Without a key, or when the fragment has no
- * clear note, the scale is built on the fragment itself.
+ * The scale's first note, in semitones above the fragment's own (0..11). A minor scale on a song
+ * in a major key starts on its relative minor (and the other way round), so it still fits.
  */
-export function scaleNotes({ scale, key }: Tuning, sung: number | null): number[] | null {
-  return scratch((s) => {
-    const out = s.ints(2 * MAX_SEMITONES + 1);
-    const n = engine().notesOf!(SCALE_IDS.indexOf(scale), KEYS.indexOf(key), sung ?? NaN, out);
-    return n < 0 ? null : [...ints(out, n)];
-  });
-}
+export const homeOffset = (p: Pick<EchoParams, 'key' | 'scale'>, t: Tuning): number => engine().home!(ENUMS.key.indexOf(p.key), SCALE_IDS.indexOf(p.scale), ...encodeTuning(t));
 
-/** The nearest of `notes` (null: any). A tie goes away from the fragment. */
-export function snapToNotes(st: number, notes: readonly number[] | null): number {
-  return notes ? scratch((s) => engine().snap!(st, s.ints(notes.length, notes), notes.length)) : st;
+/** The nearest note of a scale that starts `home` semitones above the fragment's pitch. A tie goes away from the fragment. */
+export const snapToScale = (st: number, scale: Scale, home = 0): number => engine().snap!(st, SCALE_IDS.indexOf(scale), home);
+
+/**
+ * Settings counted in semitones keep doing so, so that what was saved sounds as it did, until the
+ * pattern, its step or its scale is changed: then the step becomes about as many notes.
+ */
+export function countInNotes(now: EchoParams, patch: Partial<EchoParams>): Partial<EchoParams> {
+  const touched = patch.interval !== undefined || patch.scale !== undefined || (patch.pattern !== undefined && patch.pattern !== 'custom');
+  if (now.stepIn === 'notes' || patch.stepIn || !touched) return patch;
+  const scale = patch.scale ?? now.scale;
+  const interval = patch.interval ?? (scale === 'chromatic' || !now.interval ? now.interval : Math.max(1, Math.round((now.interval * SCALES[scale].length) / 12)));
+  return { ...patch, stepIn: 'notes', interval };
 }
 
 /** The pitch of the first `count` repetitions (the original itself is always 0 semitones). */
-export function patternOffsets(p: EchoParams, count: number, sung: number | null = null): number[] {
+export function patternOffsets(p: EchoParams, count: number, t: Tuning = UNTUNED): number[] {
   return scratch((s) => {
     const out = s.doubles(count);
-    engine().pattern!(s.params(p), count, sung ?? NaN, out);
+    engine().pattern!(s.params(p), count, ...encodeTuning(t), out);
+    // (no negative zeros)
     return Array.from(doubles(out, count), (v) => v + 0);
   });
 }
+export const offsetAt = (p: EchoParams, i: number, t: Tuning = UNTUNED): number => patternOffsets(p, i + 1, t)[i]!;
 
 /** The current pattern as an editable custom sequence (what you hear, then continued to full length). */
-export const toCustom = (p: EchoParams, sung: number | null = null): number[] => patternOffsets(p, MAX_REPEATS, sung);
+export const toCustom = (p: EchoParams, t: Tuning = UNTUNED): number[] => patternOffsets(p, MAX_REPEATS, t);
 
-const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
-const FLAT_KEYS: readonly Key[] = ['F', 'Bb', 'Eb', 'Ab', 'Db', 'Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm'];
-
-/** "C#4" for a MIDI note, spelled for the key; "C#4+30" when it is 30 cents above one. */
-export function noteName(midi: number, key: Key = 'sung'): string {
-  const n = Math.round(midi);
-  const cents = Math.round((midi - n) * 100);
-  return `${(FLAT_KEYS.includes(key) ? FLATS : SHARPS)[mod(n, 12)]}${Math.floor(n / 12) - 1}${cents ? (cents > 0 ? '+' : '') + cents : ''}`;
-}
-
-/**
- * Settings saved by the first version, whose STEP was always semitones, rounded to the scale. They
- * must sound as they did, so a melody that would now differ becomes a CUSTOM one.
- */
-export function migrateMelody(p: EchoParams): EchoParams {
-  const degrees = p.scale === 'chromatic' || p.interval === 0 ? p.interval : Math.max(1, Math.round((p.interval * SCALES[p.scale].length) / 12));
-  const next = { ...p, interval: degrees };
-  if (p.pattern === 'custom') return next;
-  const notes = scaleNotes({ scale: p.scale, key: 'sung' }, null);
-  const old = Array.from({ length: MAX_REPEATS }, (_, i) => {
-    const st = p.pattern === 'alternate' ? (i % 2 ? -p.interval : p.interval) : (p.pattern === 'up' ? 1 : -1) * p.interval * (i + 1);
-    return snapToNotes(clamp(st, -MAX_SEMITONES, MAX_SEMITONES), notes) + 0;
+/** The notes sung along with a repetition at `st`, in semitones from the fragment. */
+export function harmonyNotes(p: EchoParams, st: number, t: Tuning = UNTUNED): number[] {
+  return scratch((s) => {
+    const out = s.doubles(2);
+    const n = engine().harmony!(s.params(p), st, ...encodeTuning(t), out);
+    return [...doubles(out, n)];
   });
-  const now = patternOffsets(next, p.repeats);
-  return now.every((st, i) => Math.abs(st - old[i]!) < 1e-9) ? next : { ...next, pattern: 'custom', custom: old };
 }

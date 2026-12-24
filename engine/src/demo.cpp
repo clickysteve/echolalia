@@ -98,4 +98,57 @@ Buffer demoVoice(double sr) {
   return out;
 }
 
+/** Same generator as the singer's consonants, so the same drums everywhere. */
+Buffer demoDrums(double sr) {
+  const double step = 60.0 / 100 / 4;
+  Buffer out(size_t(roundHalfUp(33 * step * sr)), 0.f);
+  uint32_t seed = 0x51ab3;
+  const auto noise = [&seed]() {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed / 2147483648.0 - 1;
+  };
+  const auto hit = [&](int at, double seconds, double level, auto sound) {
+    const size_t from = size_t(roundHalfUp(at * step * sr));
+    for (size_t i = 0; double(i) < seconds * sr && from + i < out.size(); i++) out[from + i] = float(out[from + i] + level * sound(double(i) / sr));
+  };
+  const auto kick = [&](int at, double level) {
+    hit(at, 0.32, level, [](double s) { return std::sin(2 * kPi * (48 * s + 3.2 * (1 - std::exp(-s / 0.022)))) * std::exp(-s / 0.09); });
+  };
+  const auto snare = [&](int at) {
+    double a = 0;
+    double b = 0;
+    hit(at, 0.24, 0.8, [&](double s) {
+      // rattle: noise around 2 kHz; body: two notes of the skin
+      const double y = noise() * 0.42 + 1.55 * a - 0.68 * b;
+      b = a;
+      a = y;
+      return y * 0.42 * std::exp(-s / 0.055) + (std::sin(2 * kPi * 188 * s) + 0.6 * std::sin(2 * kPi * 331 * s)) * 0.5 * std::exp(-s / 0.035);
+    });
+  };
+  const auto hat = [&](int at) {
+    double a = 0;
+    double b = 0;
+    hit(at, 0.06, 0.2, [&](double s) {
+      const double x = noise();
+      const double y = x - 2 * a + b;
+      b = a;
+      a = x;
+      return y * std::exp(-s / 0.012);
+    });
+  };
+  for (const int bar : {0, 16}) {
+    for (const int s : {0, 7, 10}) kick(bar + s, s == 7 ? 0.7 : 1);
+    snare(bar + 4);
+    // the last snare is left ringing: everything after it is yours
+    snare(bar + 12);
+    for (int s = 2; s < (bar ? 12 : 16); s += 4) hat(bar + s);
+  }
+  float peak = 0;
+  for (const float v : out) peak = std::max(peak, std::abs(v));
+  for (float& v : out) v = float((double(v) / peak) * 0.8);
+  return out;
+}
+
 }  // namespace echolalia

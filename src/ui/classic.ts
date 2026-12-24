@@ -3,20 +3,27 @@ import { EchoView } from './echoView';
 import { el, setTip } from './dom';
 import { GemSelect } from './gemSelect';
 import { OutPanel, PitchPanel, ShapePanel, TimePanel } from './controls';
-import { fragmentNumbers, TIPS, WHAT_TO_CATCH, type Desk, type Look, type News, type View } from './look';
-import { installPalette, paletteWindow } from './palette';
+import type { Extras } from '../app/host';
+import type { Listen } from '../app/app';
+import { fragmentNumbers, LISTEN_FOR, TIPS, type Desk, type Look, type News, type View } from './look';
+import { DRAW } from './melody';
 import { PresetsPanel } from './presetsPanel';
 import { WaveView } from './waveView';
+import { WHEN_TIPS, whenNow } from './when';
+import { WhenPanel } from './whenPanel';
 import { Button, MWindow, NumBox } from './widgets';
 
-export const classic: Look = { id: 'pixels', name: 'Pixels', about: 'The 1-bit windows, in the colours you choose.', w: 880, h: 470, big: 1, build };
+export const classic: Look = { id: 'pixels', name: 'Pixels', about: 'The 1-bit windows, in the colours you choose.', w: 880, h: 470, hosted: 534, big: 1, build };
 
 function build(root: HTMLElement, desk: Desk): View {
   const { app, host } = desk;
+  const H = host ? classic.hosted! : classic.h;
+  /** where the windows under WORD begin (the plugin has one more) */
+  const BELOW = H - 297;
 
   // ---------------------------------------------------------------- WORD
-  const word = new MWindow(root, { title: 'WORD', x: 4, y: 19, w: 872, h: 150 });
-  const wave = new WaveView(word.body, [5, 24, 860, 104], app, desk.snap);
+  const word = new MWindow(root, { title: 'WORD', role: 'word', x: 4, y: 19, w: 872, h: 150 });
+  const wave = new WaveView(word.body, [5, 24, 860, 104], app, desk.hands);
   const tool = (x: number, w: number, text: string, tip: string, onPress: (ev: PointerEvent) => void, cls = 'small'): Button => new Button(word.body, [x, 4, w, 16], text, { tip, cls, onPress });
 
   let recordButton: Button | null = null;
@@ -26,18 +33,23 @@ function build(root: HTMLElement, desk: Desk): View {
     // where the page loads and records, the plugin catches
     const catchButton = tool(5, 70, 'CATCH', TIPS.catch, (e) => desk.press(e));
     const hold = tool(78, 40, 'HOLD', TIPS.hold, desk.toggleHold);
-    const what = new GemSelect(word.body, [121, 4, 70, 16], { label: 'What to catch', tip: TIPS.what, options: WHAT_TO_CATCH, onChange: (v) => host.setExtra('justNow', v === 'now') });
+    const what = new GemSelect(word.body, [121, 4, 70, 16], { label: 'What to catch', tip: WHEN_TIPS.find, onChange: (v) => host.setExtra('find', v as Extras['find']) });
     el('div', 'label', word.body, [620, 8], 'UP TO');
     const longest = new NumBox(word.body, [647, 4, 46, 16], { label: 'Longest catch', tip: TIPS.longest, min: 20, max: 2000, pxPerUnit: 1, get: () => Math.round(host.extras.longest), set: (v) => host.setExtra('longest', v), format: (v) => `${v} ms` });
-    const beat = tool(697, 44, 'ON BEAT', TIPS.beat, () => host.setExtra('beat', !host.extras.beat));
+    const beat = tool(697, 44, 'ON BEAT', WHEN_TIPS.beat, () => host.setExtra('beat', !host.extras.beat));
     updateExtras = () => {
       const { extras } = host;
+      const now = whenNow(extras);
       catchButton.text = extras.hold ? 'SAY IT' : 'CATCH';
       hold.on = extras.hold;
-      what.value = extras.justNow ? 'now' : 'word';
-      what.el.classList.toggle('off', extras.hold);
+      what.setOptions(now.find);
+      what.value = extras.find;
+      what.el.classList.toggle('off', now.findOff);
       longest.update();
-      beat.on = extras.beat;
+      beat.text = now.beat.text;
+      beat.on = now.beat.on;
+      beat.el.classList.toggle('off', now.beat.off);
+      when?.update();
       time.update();
     };
   } else {
@@ -46,13 +58,13 @@ function build(root: HTMLElement, desk: Desk): View {
     tool(137, 42, 'DEMO', TIPS.demo, desk.demo);
   }
   tool(196, 18, '◀', TIPS.previous, () => desk.step(-1));
-  el('div', 'label', word.body, [218, 8], 'ENDINGS').style.width = '40px';
-  tool(256, 18, '▶', TIPS.next, () => desk.step(1));
+  const listenFor = new GemSelect(word.body, [213, 4, 56, 16], { label: 'Listen for', tip: TIPS.listen, options: LISTEN_FOR, onChange: (v) => desk.listenFor(v as Listen) });
+  tool(268, 18, '▶', TIPS.next, () => desk.step(1));
   const numbers = fragmentNumbers(app, desk.maxSeconds);
-  el('div', 'label', word.body, [290, 8], 'START');
-  const startBox = new NumBox(word.body, [317, 4, 54, 16], numbers.start);
-  el('div', 'label', word.body, [381, 8], 'LENGTH');
-  const lengthBox = new NumBox(word.body, [413, 4, 54, 16], numbers.length);
+  el('div', 'label', word.body, [293, 8], 'START');
+  const startBox = new NumBox(word.body, [319, 4, 54, 16], numbers.start);
+  el('div', 'label', word.body, [382, 8], 'LENGTH');
+  const lengthBox = new NumBox(word.body, [414, 4, 54, 16], numbers.length);
   const snapButton = tool(477, 40, 'SNAP', TIPS.snap, desk.toggleSnap);
   const hear = tool(534, 78, 'HEAR IT', TIPS.hear, desk.audition);
   tool(746, 20, '−', 'Zoom out', () => wave.zoom(1 / 0.6));
@@ -64,23 +76,23 @@ function build(root: HTMLElement, desk: Desk): View {
   nameLabel.classList.toggle('hidden', !!host);
 
   // ---------------------------------------------------------------- the other windows
-  const echoWin = new MWindow(root, { title: 'ECHO', x: 4, y: 173, w: 640, h: 158 });
+  const when = host && new WhenPanel(root, [4, 173, 872, 60], host);
+  const echoWin = new MWindow(root, { title: 'ECHO', role: 'cascade', x: 4, y: BELOW, w: 640, h: 158 });
   const facts = el('div', 'facts', echoWin.el);
-  const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, facts);
-  const presets = new PresetsPanel(root, [648, 173, 228, 158], app, desk.presets);
-  const pitch = new PitchPanel(root, [4, 335, 214, 131], app);
-  const time = new TimePanel(root, [222, 335, 206, 131], app, desk.tapper);
-  const shape = new ShapePanel(root, [432, 335, 212, 131], app);
-  const out = new OutPanel(root, [648, 335, 228, 131], app, { exportDialog: host ? null : desk.exportDialog });
+  const echo = new EchoView(echoWin.body, [1, 1, 636, 138], app, desk.pen, facts);
+  const pens = DRAW.map(({ value, label, tip }, i) => ({ value, button: new Button(echoWin.el, [66 + i * 61, 2, 62, 12], `DRAW ${label}`, { tip, cls: 'drawmode', onPress: () => desk.draw(value) }) }));
+  const presets = new PresetsPanel(root, [648, BELOW, 228, 158], app, desk.presets);
+  const pitch = new PitchPanel(root, [4, H - 135, 214, 131], app);
+  const time = new TimePanel(root, [222, H - 135, 206, 131], app, desk.tapper, desk.findTempo);
+  const shape = new ShapePanel(root, [432, H - 135, 212, 131], app);
+  const out = new OutPanel(root, [648, H - 135, 228, 131], app, { exportDialog: host ? null : desk.exportDialog });
   const panels = [pitch, time, shape, out];
-  const colours = paletteWindow(root, installPalette(), () => {
-    for (const v of [wave, echo, out]) v.repaint();
-  });
 
   function toolbar(): void {
     startBox.update();
     lengthBox.update();
-    snapButton.on = desk.snap.on;
+    listenFor.value = app.listen;
+    snapButton.on = desk.hands.snap.on;
     hear.on = app.live.playing && app.auditioning;
     if (recordButton) {
       recordButton.on = desk.recorded() !== null;
@@ -100,8 +112,12 @@ function build(root: HTMLElement, desk: Desk): View {
         for (const p of panels) p.update();
         presets.update();
       }
-      // the sung note is known once it is rendered
-      if (what === 'rendered') pitch.update();
+      // what was heard is known once it is rendered
+      if (what === 'rendered') pitch.retune();
+      if (what === 'pen') {
+        for (const p of pens) p.button.on = p.value === desk.pen.mode;
+        echo.penned();
+      }
       if (what !== 'rendered' && what !== 'params' && what !== 'preset') toolbar();
       if (what === 'transport' || what === 'source') out.transport();
       if (what === 'extras') updateExtras();
@@ -110,9 +126,10 @@ function build(root: HTMLElement, desk: Desk): View {
       wave.draw();
       echo.draw();
       out.draw();
+      when?.draw();
       const s = desk.recorded();
       if (s !== null && recordButton) recordButton.text = `STOP ${s.toFixed(1)}`;
     },
-    colours: () => colours.toggle(),
+    repaint: () => [wave, echo, out].forEach((v) => v.repaint()),
   };
 }

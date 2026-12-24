@@ -3,12 +3,11 @@
  * storage), the selection, the settings and your presets. All of it stays in this browser.
  */
 import { IndexedDbSampleStore, sampleFromBytes } from '@slopfactory/core/storage';
-import { migrateMelody, presetParams, repairParams, type EchoParams, type Fragment, type PresetParams } from '../engine';
+import { LISTEN, type Listen } from './app';
+import { presetParams, repairParams, type EchoParams, type Fragment, type PresetParams } from '../engine';
 
 const SESSION = 'echolalia.session';
 const PRESETS = 'echolalia.presets';
-/** 2: STEP counts notes of the scale. Saved with every set of settings; the first version saved none. */
-const VERSION = 2;
 
 export interface Session {
   /** sample id in the store, or null for the demo */
@@ -17,6 +16,7 @@ export interface Session {
   selection: Fragment;
   params: EchoParams;
   presetId: string | null;
+  listen: Listen;
 }
 
 export interface UserPreset {
@@ -32,10 +32,6 @@ const read = (key: string): unknown => {
     return null;
   }
 };
-const settings = (saved: { v?: unknown; params?: unknown }): EchoParams => {
-  const p = repairParams(saved.params);
-  return typeof saved.v === 'number' && saved.v >= VERSION ? p : migrateMelody(p);
-};
 const write = (key: string, value: unknown): boolean => {
   try {
     localStorage.setItem(key, JSON.stringify(value));
@@ -46,18 +42,19 @@ const write = (key: string, value: unknown): boolean => {
 };
 
 export function loadSession(): Session | null {
+  // (older sessions and presets keep the notes they had: `key: 'sung'` and `stepIn: 'semitones'` below)
   const s = read(SESSION) as Partial<Session> | null;
   if (!s || typeof s !== 'object' || !s.selection || !Number.isFinite(s.selection.start) || !Number.isFinite(s.selection.end)) return null;
-  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: settings(s), presetId: typeof s.presetId === 'string' ? s.presetId : null };
+  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', stepIn: 'semitones', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words' };
 }
-export const saveSession = (s: Session): boolean => write(SESSION, { v: VERSION, ...s });
+export const saveSession = (s: Session): boolean => write(SESSION, s);
 
 export function userPresets(): UserPreset[] {
   const list = read(PRESETS);
   if (!Array.isArray(list)) return [];
-  return list.filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string').map((p) => ({ id: p.id, name: p.name, params: presetParams(settings(p)) }));
+  return list.filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string').map((p) => ({ id: p.id, name: p.name, params: presetParams(repairParams({ stepIn: 'semitones', ...p.params })) }));
 }
-export const saveUserPresets = (list: readonly UserPreset[]): boolean => write(PRESETS, list.map((p) => ({ v: VERSION, ...p })));
+export const saveUserPresets = (list: readonly UserPreset[]): boolean => write(PRESETS, list);
 
 const store = new IndexedDbSampleStore('echolalia');
 

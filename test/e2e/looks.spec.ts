@@ -32,9 +32,9 @@ const SECOND = { tongue: [676, 392], gob: [597, 320], throat: [425, 600] } as co
 for (const id of ['tongue', 'gob', 'throat'] as const) {
   test(`${id}: has every control, whole and in reach`, async ({ open }) => {
     const page = await open(id);
-    for (const name of ['Repeats', 'Tempo', 'Fragment start', 'Fragment length', 'Monitor level', 'Key of the song', 'Presets']) await expect(page.getByLabel(name, { exact: true })).toBeVisible();
-    await expect(page.locator('.knob:visible')).toHaveCount(11);
-    for (const name of ['LOAD…', 'RECORD', 'DEMO', 'HEAR IT', 'SNAP', 'PLAY', 'LOOP', 'EXPORT…', 'TAP']) await expect(button(page, name)).toBeVisible();
+    for (const name of ['Repeats', 'Tempo', 'Fragment start', 'Fragment length', 'Monitor level', 'Key', 'Rhythm', 'Harmony', 'Volume shape', 'Listen for', 'Presets']) await expect(page.getByLabel(name, { exact: true })).toBeVisible();
+    await expect(page.locator('.knob:visible')).toHaveCount(13);
+    for (const name of ['LOAD…', 'RECORD', 'DEMO', 'HEAR IT', 'SNAP', 'PLAY', 'LOOP', 'EXPORT…', 'TAP', 'FIND', 'DRAW PITCH', 'DRAW VOLUME', 'DRAW RHYTHM']) await expect(button(page, name)).toBeVisible();
     // nothing is cut off, covered or outside
     const wrong = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('#desk .btn, #desk .knob, #desk .msel, #desk .num')]
@@ -101,6 +101,42 @@ for (const id of ['tongue', 'gob', 'throat'] as const) {
     const s = await page.evaluate(() => ({ start: window.echolalia.selection.start / window.echolalia.frames, view: window.echolalia.frames }));
     expect(s.start).toBeGreaterThan(0.2);
     expect(s.start).toBeLessThan(0.45);
+  });
+
+  test(`${id}: draws the volume and the rhythm`, async ({ open }) => {
+    const page = await open(id);
+    const [x, y] = SECOND[id];
+    await page.waitForTimeout(400);
+    await page.keyboard.press('v');
+    await expect(button(page, 'DRAW VOLUME')).toHaveClass(/\bon\b/);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 40, { steps: 5 });
+    await page.mouse.up();
+    let p = await params(page);
+    expect([p.volume, p.pattern]).toEqual(['draw', 'down']);
+    expect(p.levels[1]).toBeLessThan(p.levels[0]! - 10);
+    await button(page, 'DRAW RHYTHM').click();
+    await page.mouse.click(x, y);
+    expect((await params(page)).steps.slice(0, 3)).toEqual(['note', 'hold', 'note']);
+    await ready(page);
+    await page.mouse.click(x, y);
+    expect((await params(page)).steps[1]).toBe('rest');
+    // and it stays that way in another look
+    await wear(page, 'Pixels');
+    await expect(button(page, 'DRAW RHYTHM')).toHaveClass(/\bon\b/);
+  });
+
+  test(`${id}: listens for drums`, async ({ open }) => {
+    const page = await open(id);
+    await button(page, 'DEMO').click();
+    await expect.poll(() => page.evaluate(() => window.echolalia.listen)).toBe('snare');
+    await expect(page.getByRole('combobox', { name: 'Listen for' })).toHaveText(/Snares/);
+    await page.getByRole('combobox', { name: 'Listen for' }).click();
+    await page.getByRole('option', { name: 'Kicks', exact: true }).click();
+    expect(await page.evaluate(() => window.echolalia.listen)).toBe('kick');
+    await button(page, 'FIND').click();
+    await expect(page.getByRole('status')).toContainText('BPM');
   });
 
   test(`${id}: 32 repetitions, all the way up and down`, async ({ open }) => {

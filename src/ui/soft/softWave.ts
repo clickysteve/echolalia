@@ -1,7 +1,7 @@
 /** The recording with round corners. Hands and zoom are WaveView's. */
 import type { App } from '../../app/app';
 import { Surface } from '../canvas';
-import { WaveView } from '../waveView';
+import { WaveView, type WaveHands } from '../waveView';
 import { path, type XY } from './lips';
 
 export interface WaveInk {
@@ -23,10 +23,10 @@ export class SoftWave extends WaveView {
     parent: HTMLElement,
     rect: [number, number, number, number],
     app: App,
-    snap: { on: boolean },
+    hands: WaveHands,
     private readonly c: WaveInk,
   ) {
-    super(parent, rect, app, snap, (label) => new Surface(parent, ...rect, label, true));
+    super(parent, rect, app, hands, (label) => new Surface(parent, ...rect, label, true));
   }
 
   protected override paint(g: CanvasRenderingContext2D): void {
@@ -38,6 +38,12 @@ export class SoftWave extends WaveView {
     const half = (bottom - this.top) / 2 - 3;
     const { lo, hi } = this.cols();
     const end = Math.min(w, Math.floor(this.x(app.frames)));
+    g.fillStyle = c.ticks;
+    for (const [x, kind] of this.lines(end)) {
+      g.globalAlpha = kind === 'bar' ? 0.9 : kind === 'beat' ? 0.45 : 0.2;
+      g.fillRect(x - 1, this.top, 2, bottom - this.top);
+    }
+    g.globalAlpha = 1;
     const up: XY[] = [];
     const down: XY[] = [];
     for (let x = 0; x < end; x++) {
@@ -72,6 +78,7 @@ export class SoftWave extends WaveView {
     if (app.rendered) {
       g.fillStyle = c.ticks;
       for (const r of app.rendered.plan.reps) {
+        if (r.gain <= 0) continue;
         const f = this.landing(r.start);
         if (f === null) continue;
         g.beginPath();
@@ -88,8 +95,9 @@ export class SoftWave extends WaveView {
     }
     g.fillStyle = c.line;
     if (!app.looping) for (let y = this.top, x = this.x(app.cursor); y < bottom; y += 6) g.fillRect(x - 1, y, 2, 3);
-    if (this.playing !== null) {
-      const x = this.x(this.playing);
+    const at = this.playing ?? this.around;
+    if (at !== null) {
+      const x = this.x(at);
       g.fillStyle = c.inside;
       g.fillRect(x - 3, this.top, 6, bottom - this.top);
       g.fillStyle = c.line;

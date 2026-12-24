@@ -1,10 +1,11 @@
 /** The four windows of controls under the picture: PITCH, TIME, SHAPE and OUT LOUD. */
 import type { App } from '../app/app';
-import { DIVISIONS, noteName, NUMERIC, scaleOf, type NumericId } from '../engine';
-import { label, setTip } from './dom';
+import { DIVISIONS, NUMERIC, type NumericId } from '../engine';
+import { label } from './dom';
 import { GemSelect } from './gemSelect';
 import { Mouth } from './mouth';
-import { AMOUNTS, CHOICES, MELODY_TOOLS, notesInKey, originalChoice, scaleOptions, travel, type Choice, type ChoiceId, type Tapper } from './settings';
+import { TIPS } from './look';
+import { AMOUNTS, CHOICES, keyMatters, keyOptions, MELODY_TOOLS, originalChoice, travel, type Choice, type ChoiceId, type Tapper } from './settings';
 import { Button, MWindow, NumBox, RangeBar } from './widgets';
 
 type Rect = [number, number, number, number];
@@ -70,7 +71,7 @@ class Panel {
 
 export class PitchPanel extends Panel {
   constructor(screen: HTMLElement, rect: Rect, app: App) {
-    super(new MWindow(screen, { title: 'PITCH', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    super(new MWindow(screen, { title: 'PITCH', role: 'pitch', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.choice('mode', 5, 5, 52);
     const method = this.select('method', [112, 5, 96, 15]);
     this.choice('pattern', 5, 26, 51);
@@ -78,50 +79,56 @@ export class PitchPanel extends Panel {
     const interval = this.number('interval', [32, 46, 30, 15], 8);
     const scale = this.select('scale', [66, 46, 142, 15]);
     const tools = MELODY_TOOLS.map((t, i) => this.button([5 + i * 51, 46, i === 3 ? 50 : 51, 15], t.label, t.tip, () => t.run(app)));
-    const inKey = tools[3]!;
     const mouth = this.label(5, 70, 'MOUTH');
     const formant = this.bar('formant', [40, 67, 168, 14], (v) => (v === 100 ? 'STAYS THE SAME' : v === 0 ? 'MOVES WITH PITCH' : `${v}% HELD`));
-    this.label(5, 91, 'KEY');
-    this.select('key', [40, 88, 84, 15]);
-    const note = this.label(129, 91, '');
-    note.style.width = '80px';
+    const keyLabel = this.label(5, 91, 'KEY');
+    const key = this.select('key', [32, 88, 96, 15]);
+    this.select('harmony', [132, 88, 76, 15]);
     this.updates.push(() => {
-      const { mode, pattern, method: m, key } = app.params;
+      const { mode, pattern, method: m } = app.params;
       const custom = pattern === 'custom';
       for (const e of [step, interval.el, scale.el]) e.classList.toggle('hidden', custom);
       for (const t of tools) t.el.classList.toggle('hidden', !custom);
       method.el.classList.toggle('off', mode === 'tape');
       for (const e of [mouth, formant.el]) e.classList.toggle('off', mode === 'tape' || m === 'grain');
-      scale.setOptions(scaleOptions(key));
-      scale.value = scaleOf(app.params);
-      inKey.disabled = !notesInKey(app);
-      note.textContent = !app.rendered ? '' : app.sung === null ? 'NO CLEAR NOTE' : `SUNG: ${noteName(Math.round(app.sung), key)}`;
-      setTip(note, app.rendered && app.sung === null ? 'The fragment has no single clear pitch, so KEY cannot place it: the scale is built on the fragment itself.' : 'The note the fragment is on.');
+      for (const e of [keyLabel, key.el]) e.classList.toggle('off', !keyMatters(app.params));
     });
+    this.retune = () => {
+      key.setOptions(keyOptions(app));
+      key.value = app.params.key;
+    };
+    this.retune();
   }
+
+  /** What was heard in the recording may have changed: say so in the KEY menu. */
+  retune: () => void;
 }
 
 export class TimePanel extends Panel {
-  constructor(screen: HTMLElement, rect: Rect, app: App, tapper: Tapper) {
-    super(new MWindow(screen, { title: 'TIME', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+  constructor(screen: HTMLElement, rect: Rect, app: App, tapper: Tapper, findTempo: (() => void) | null) {
+    super(new MWindow(screen, { title: 'TIME', role: 'time', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.label(5, 9, 'REPEATS');
     this.number('repeats', [48, 5, 34, 15], 6);
     const [sync, free] = [
-      this.button([97, 5, 52, 15], 'SYNC', 'Spacing in note lengths at a tempo.', () => app.set({ sync: true })),
-      this.button([148, 5, 52, 15], 'FREE', 'Spacing in milliseconds.', () => app.set({ sync: false })),
+      this.button([97, 5, 52, 15], 'SYNC', TIPS.sync, () => app.set({ sync: true })),
+      this.button([148, 5, 52, 15], 'FREE', TIPS.free, () => app.set({ sync: false })),
     ];
-    const bpmLabel = this.label(5, 30, 'BPM');
-    const bpm = this.number('bpm', [48, 26, 34, 15]);
-    const tap = this.button([85, 26, 34, 15], 'TAP', 'Tap four or more times in time with the recording. Key: T', () => tapper.tap());
-    const division = this.select('division', [132, 26, 68, 15]);
-    const theirs = this.label(86, 30, 'HOST');
-    const msLabel = this.label(5, 30, 'EVERY');
-    const ms = this.bar('ms', [48, 26, 152, 15]);
-    this.label(5, 51, 'RUSH');
-    this.bar('rush', [48, 47, 152, 14], (v) => (v === 0 ? 'STEADY' : v > 0 ? `${v}% FASTER EACH TIME` : `${-v}% SLOWER`));
-    this.label(5, 71, 'COUNT FROM');
-    this.choice('anchor', 68, 67, 67);
-    const note = this.label(5, 91, '');
+    const bpmLabel = this.label(5, 28, 'BPM');
+    const bpm = this.number('bpm', [26, 24, 34, 15]);
+    const find = this.button([92, 24, 32, 15], 'FIND', TIPS.find, () => findTempo?.());
+    const tap = this.button([63, 24, 30, 15], 'TAP', TIPS.tap, () => tapper.tap());
+    const division = this.select('division', [128, 24, 72, 15]);
+    const theirs = this.label(64, 28, 'FROM HOST');
+    const msLabel = this.label(5, 28, 'EVERY');
+    const ms = this.bar('ms', [48, 24, 152, 15]);
+    this.label(5, 47, 'RHYTHM');
+    this.select('rhythm', [48, 43, 74, 15]);
+    this.bar('swing', [126, 43, 74, 15], (v) => (v === 0 ? 'NO SWING' : `SWING ${v}%`));
+    this.label(5, 66, 'RUSH');
+    this.bar('rush', [48, 62, 152, 14], (v) => (v === 0 ? 'STEADY' : v > 0 ? `${v}% FASTER EACH TIME` : `${-v}% SLOWER`));
+    this.label(5, 85, 'COUNT FROM');
+    this.choice('anchor', 68, 81, 67);
+    const note = this.label(5, 102, '');
     note.classList.add('tiny');
     this.updates.push(() => {
       const on = app.params.sync;
@@ -130,6 +137,7 @@ export class TimePanel extends Panel {
       const host = tapper.hostTempo();
       for (const e of [bpmLabel, bpm.el, division.el]) e.classList.toggle('hidden', !on);
       tap.el.classList.toggle('hidden', !on || host);
+      find.el.classList.toggle('hidden', !on || host || !findTempo);
       theirs.classList.toggle('hidden', !on || !host);
       bpm.el.classList.toggle('off', host);
       for (const e of [msLabel, ms.el]) e.classList.toggle('hidden', on);
@@ -141,9 +149,11 @@ export class TimePanel extends Panel {
 
 export class ShapePanel extends Panel {
   constructor(screen: HTMLElement, rect: Rect, app: App) {
-    super(new MWindow(screen, { title: 'SHAPE', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
-    this.label(5, 8, 'DECAY');
-    this.bar('decay', [46, 5, 160, 14], (v) => (v === 0 ? 'NONE' : `${v}% EACH TIME`));
+    super(new MWindow(screen, { title: 'SHAPE', role: 'shape', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    this.label(5, 8, 'VOLUME');
+    const amount = this.bar('decay', [46, 5, 84, 14], (v) => (v === 0 ? 'NO CHANGE' : app.params.volume === 'accent' ? `${v}%` : `${v}% EACH`));
+    this.select('volume', [133, 5, 73, 14]);
+    this.updates.push(() => amount.el.classList.toggle('off', app.params.volume === 'draw'));
     this.label(5, 25, 'SPREAD');
     this.bar('spread', [46, 22, 84, 14]);
     this.select('spreadShape', [133, 22, 73, 14]);
@@ -154,6 +164,8 @@ export class ShapePanel extends Panel {
     this.label(5, 79, 'TAILS');
     this.choice('tails', 46, 75, 34);
     this.select('reverse', [120, 75, 86, 15]);
+    this.label(5, 97, 'HUMAN');
+    this.bar('human', [46, 94, 160, 14], (v) => (v === 0 ? 'MACHINE' : `${v}% LOOSE`));
   }
 }
 
@@ -162,7 +174,7 @@ export class OutPanel extends Panel {
   private readonly loop: Button;
   private readonly mouth: Mouth;
   constructor(screen: HTMLElement, rect: Rect, app: App, cb: { exportDialog: (() => void) | null }) {
-    super(new MWindow(screen, { title: 'OUT LOUD', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
+    super(new MWindow(screen, { title: 'OUT LOUD', role: 'out', x: rect[0], y: rect[1], w: rect[2], h: rect[3] }), app);
     this.play = this.button([5, 5, 92, 33], 'PLAY', 'Play. Key: Space', () => app.toggle(), 'bigbtn');
     const { exportDialog } = cb;
     // in the plugin the host exports, and the recording is a track that nothing can pause

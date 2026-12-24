@@ -27,6 +27,8 @@ const HUES: LipColours[] = [
   ['#ff3d3d', '#ff6a5c', '#a81522', '#ffd6cf'],
   ['#ff3f8e', '#ff76b0', '#ab1558', '#ffdcea'],
 ];
+/** a rest */
+const QUIET: LipColours = ['#6d6478', '#877e92', '#443c50', '#a9a1b3'];
 const hue = (st: number): LipColours => HUES[Math.max(0, Math.min(7, Math.round(((st + 12) / 24) * 7 + 2.4)))]!;
 
 const W = 850;
@@ -37,7 +39,7 @@ const WIDEST = 455;
 
 class Throat extends Scene {
   constructor(parent: HTMLElement, desk: Desk) {
-    super(parent, [0, 0, W, 900], desk, `Every mouth is a repetition. Drag one up for a higher note, down for a lower one. The first is the word itself: press it to ${desk.host ? 'catch' : 'play'}.`);
+    super(parent, [0, 0, W, 900], desk, `Every mouth is a repetition. The first is the word itself: press it to ${desk.host ? 'catch' : 'play'}.`);
   }
 
   /** how much smaller each one is */
@@ -85,7 +87,8 @@ class Throat extends Scene {
     all.forEach((r, i) => {
       const open = r ? this.singing[r.index]! : this.voice * 0.5;
       const lit = !!r && this.lit(r.index);
-      const c = hue(r?.semitones ?? 0);
+      const kind = r ? this.kind(r) : 'note';
+      const c = kind === 'rest' ? QUIET : hue(r ? this.pitch(r) : 0);
       const hw = this.half(i) * (1 + 0.06 * open + (lit ? 0.025 : 0));
       g.save();
       g.translate(CX, CY);
@@ -94,6 +97,25 @@ class Throat extends Scene {
       // rings that are close together have no room for heavy lines
       if (ratio > 0.85) Object.assign(m, { sw: Math.max(1.2, m.sw * 0.5), hl: m.hl * 0.4, cw: m.cw * 0.5 });
       drawLips(g, m, { ink: INK, bare: true });
+      // the notes that sound with it are studs in the lip
+      if (kind === 'note' && ratio < 0.94) {
+        r?.harmony.forEach((h, k) => {
+          const q = hw * (ratio + (1 - ratio) * (0.4 + 0.32 * k));
+          const thick = Math.max(2, Math.min(9, hw * (1 - ratio) * 0.14));
+          g.beginPath();
+          g.ellipse(0, 0, q, q * TALL, 0, 0, TAU);
+          g.lineCap = 'round';
+          g.setLineDash([0.1, thick * 3.2]);
+          for (const [colour, extra] of [[INK, 3], [hue(h)[1], 0]] as const) {
+            g.strokeStyle = colour;
+            g.lineWidth = thick + extra;
+            g.stroke();
+          }
+          g.setLineDash([]);
+        });
+      }
+      // held over or resting: no teeth
+      if (kind !== 'note') return g.restore();
       g.save();
       g.clip(m.inner);
       g.fillStyle = '#fffbe9';
@@ -131,7 +153,7 @@ class Throat extends Scene {
       // as many as there is room for, and always the one in hand
       const fits = last - y > px + 9;
       if (fits) last = y;
-      if (fits || lit || now) tags[lit ? 'push' : 'unshift'](() => this.tag(g, this.name(r?.semitones ?? 0, lit), CX - d * Math.sin(lean(r)), y, { font: FONT, size: lit ? 18 : px, fill: lit ? '#ffd400' : '#fff', ink: INK, line: INK }));
+      if (fits || lit || now) tags[lit ? 'push' : 'unshift'](() => this.tag(g, r ? this.words(r, lit) : this.name(0, false), CX - d * Math.sin(lean(r)), y, { font: FONT, size: lit ? 18 : px, fill: lit ? '#ffd400' : '#fff', ink: INK, line: INK }));
     });
     for (const t of tags) t();
   }
@@ -164,9 +186,10 @@ function build(root: HTMLElement, desk: Desk): View {
   const page = kit.box(root, 'soft-page throat');
   const scene = new Throat(page, desk);
   el('h1', 'logo-soft', page, undefined, 'Echolalia');
+  kit.pens(page);
 
   const word = kit.box(page, 'word');
-  const wave = new SoftWave(kit.box(word, 'wave'), [0, 0, 762, 76], desk.app, desk.snap, { wave: INK, line: INK, fragment: '#ff3f8e', inside: '#fff', ending: '#ffc400', chosen: '#ff3f8e', ticks: '#ff3f8e' });
+  const wave = new SoftWave(kit.box(word, 'wave'), [0, 0, 762, 76], desk.app, desk.hands, { wave: INK, line: INK, fragment: '#ff3f8e', inside: '#fff', ending: '#ffc400', chosen: '#ff3f8e', ticks: '#ff3f8e' });
   const under = kit.box(word, 'row');
   kit.source(under);
   kit.box(under, 'gap');
@@ -197,15 +220,16 @@ function build(root: HTMLElement, desk: Desk): View {
       knobs: () => kit.box(p, 'knobs'),
     };
   };
-  if (desk.host) kit.catching(part('Catch').row(true));
+  if (desk.host) kit.catching(part('Catch').row(true), page);
   const pitch = part('Pitch');
   const how = pitch.row(true);
   kit.seg(how, 'mode');
   kit.menu(how, 'method');
   kit.menu(how, 'key');
   const where = pitch.row();
-  kit.seg(where, 'pattern');
+  kit.menu(where, 'pattern');
   kit.scaleOrToolsMenu(where);
+  kit.menu(where, 'harmony');
   const pk = pitch.knobs();
   kit.knob(pk, 'interval');
   kit.knob(pk, 'formant');
@@ -214,22 +238,26 @@ function build(root: HTMLElement, desk: Desk): View {
   const when = time.row(true);
   kit.sync(when);
   kit.menu(when, 'division');
-  kit.seg(when, 'anchor');
+  kit.tap(when);
+  const falls = time.row();
+  kit.menu(falls, 'rhythm');
+  kit.menu(falls, 'anchor', (s) => `From ${s.toLowerCase()}`);
+  kit.gap(falls);
   const tk = time.knobs();
   kit.knob(tk, 'repeats');
   kit.spacing(tk);
+  kit.knob(tk, 'swing');
   kit.knob(tk, 'rush');
-  const tap = kit.box(tk, 'row tapping');
-  kit.tap(tap);
-  kit.gap(tap);
 
   const shape = part('Shape');
   const tails = shape.row(true);
   kit.seg(tails, 'tails');
   kit.menu(tails, 'reverse');
+  kit.menu(tails, 'volume');
   kit.menu(tails, 'spreadShape');
   const sk = shape.knobs();
-  for (const id of ['decay', 'spread', 'attack', 'release'] as const) kit.knob(sk, id);
+  sk.classList.add('three');
+  for (const id of ['decay', 'spread', 'human', 'attack', 'release'] as const) kit.knob(sk, id);
 
   const out = part('Out');
   const finish = out.row(true);
@@ -249,6 +277,7 @@ function build(root: HTMLElement, desk: Desk): View {
     wave,
     update(what) {
       if (what === 'source') wave.loaded();
+      if (what === 'pen') scene.penned();
       kit.update(what);
     },
     draw() {

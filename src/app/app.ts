@@ -2,10 +2,14 @@
  * Application state: the source, the selection, the settings, undo, and what is rendered. No DOM.
  * The interface calls the methods and redraws on `onChange`.
  */
-import { applyPreset, clampFragment, findEndings, fragmentProgram, repairParams, sourceToOutput, toCustom, type Audio, type EchoParams, type Fragment, type Loop } from '../engine';
+import { applyPreset, clampFragment, countInNotes, findEndings, findHits, fragmentProgram, repairParams, sourceToOutput, toCustom, toLevels, UNTUNED, type Audio, type EchoParams, type Fragment, type Step, type Hit, type Loop, type Tuning } from '../engine';
 import type { ExportWhat, RenderReply } from '../audio/protocol';
 import type { PlaybackSide, RenderSide, Sides } from '../audio/sides';
 import type { BitDepth } from '../audio/wav';
+
+/** what the ◀ ▶ buttons step through */
+export const LISTEN = ['words', 'hits', 'kick', 'snare', 'hat'] as const;
+export type Listen = (typeof LISTEN)[number];
 
 export type Change = 'source' | 'selection' | 'params' | 'rendered' | 'transport' | 'preset';
 
@@ -32,8 +36,12 @@ export class App {
   selection: Fragment = { start: 0, end: 1 };
   params: EchoParams;
   preset: PresetRef | null = null;
-  /** suggested fragments: the held end of each syllable */
+  /** suggested fragments: the held end of each syllable, or the drum hits */
   endings: Fragment[] = [];
+  listen: Listen = 'words';
+  private hits: Hit[] | null = null;
+  /** WORDS found nothing, so it looks for hits: until the next recording */
+  private fellBack = false;
   looping = true;
   /** source frame PLAY starts from when not looping */
   cursor = 0;
@@ -43,6 +51,8 @@ export class App {
   auditioning = false;
   onChange: (what: Change) => void = () => {};
   onError: (message: string) => void = () => {};
+  /** somebody chose another piece of the sound */
+  onSelect: () => void = () => {};
 
   private readonly renderer: RenderSide;
   private undos: Snapshot[] = [];
@@ -85,34 +95,71 @@ export class App {
   get sampleRate(): number {
     return this.source?.sampleRate ?? 44100;
   }
-  /** The note of the fragment (MIDI), once it is known and if it has one. */
-  get sung(): number | null {
-    return this.rendered?.plan.sung ?? null;
-  }
   get frames(): number {
     return this.source?.channels[0]!.length ?? 0;
   }
 
   // ---------------------------------------------------------------- source
 
-  load(audio: Audio, name: string, selection?: Fragment): void {
+  /** `goesOn`: the next catch from the same track, so the settings can still be undone. */
+  load(audio: Audio, name: string, selection?: Fragment, goesOn = false): void {
+    if (this.fellBack) this.listen = 'words';
+    this.fellBack = false;
     this.source = audio;
     this.name = name;
     this.rendered = null;
     this.auditioning = false;
     this.playWhenReady = false;
     this.cursor = 0;
-    this.undos = [];
-    this.redos = [];
-    this.endings = findEndings(audio);
-    // the last long one: usually the end of the line
-    const held = [...this.endings].reverse().find((f) => f.end - f.start > 0.15 * audio.sampleRate) ?? this.endings.at(-1);
+    this.hits = null;
+    this.endings = this.suggestions();
+    // nobody sings on it, but something is struck
+    if (!this.endings.length && this.listen === 'words' && this.allHits().length) {
+      this.listen = 'hits';
+      this.fellBack = true;
+      this.endings = this.suggestions();
+    }
+    const held = this.likeliest();
     const quarter = Math.round(0.25 * audio.sampleRate);
     this.selection = clampFragment(selection ?? held ?? { start: this.frames - quarter, end: this.frames }, this.frames, audio.sampleRate);
+    // what was selected in the last one means nothing in this one
+    const settled = (list: Snapshot[]): Snapshot[] => {
+      const next = (i: number): Snapshot => list[i + 1] ?? this.snapshot();
+      return goesOn ? list.filter((u, i) => u.params !== next(i).params || u.preset !== next(i).preset).map((u) => ({ ...u, selection: this.selection })) : [];
+    };
+    this.undos = settled(this.undos);
+    this.redos = settled(this.redos);
     this.live.setSource(audio);
     this.renderer.setSource(audio);
     this.render();
     this.onChange('source');
+  }
+
+  allHits(): Hit[] {
+    return (this.hits ??= this.source ? findHits(this.source) : []);
+  }
+  private suggestions(): Fragment[] {
+    const { listen, source } = this;
+    if (!source) return [];
+    if (listen === 'words') return findEndings(source);
+    return this.allHits().filter((h) => listen === 'hits' || h.drum === listen).map(({ start, end }) => ({ start, end }));
+  }
+  /** The last long ending, usually the end of the line; or the last hit, where a fill would go. */
+  private likeliest(): Fragment | undefined {
+    const { endings, sampleRate } = this;
+    if (this.listen !== 'words') return endings.at(-1);
+    return [...endings].reverse().find((f) => f.end - f.start > 0.15 * sampleRate) ?? endings.at(-1);
+  }
+
+  /** Listen for something else, and pick the likeliest place. Returns how many there are. */
+  setListen(listen: Listen): number {
+    this.fellBack = false;
+    this.listen = listen;
+    this.endings = this.suggestions();
+    const f = this.likeliest();
+    if (f) this.select(f);
+    this.onChange('selection');
+    return this.endings.length;
   }
 
   private render(): void {
@@ -172,6 +219,10 @@ export class App {
   }
 
   set(patch: Partial<EchoParams>): void {
+    patch = countInNotes(this.params, patch);
+    // CUSTOM and DRAWN, chosen with nothing drawn yet, start from what is sounding now
+    if (patch.pattern === 'custom' && !patch.custom && this.params.custom.every((v) => v === 0)) patch = { ...patch, custom: this.melody() };
+    if (patch.volume === 'draw' && !patch.levels && this.params.levels.every((v) => v === 100)) patch = { ...patch, levels: toLevels(this.params) };
     const next = this.allowed(repairParams({ ...this.params, ...patch }, this.params));
     if (JSON.stringify(next) === JSON.stringify(this.params)) return;
     this.mark();
@@ -186,9 +237,41 @@ export class App {
     this.onChange('params');
   }
 
+  get tuning(): Tuning {
+    return this.rendered?.tuning ?? UNTUNED;
+  }
+  /** The melody as it is now, as a sequence to edit. */
+  melody(): number[] {
+    return toCustom(this.params, this.tuning);
+  }
+
+  /** Change one repetition's level (%): the volume becomes DRAWN, starting from what it was. */
+  setLevel(index: number, percent: number): void {
+    const levels = toLevels(this.params);
+    levels[index] = percent;
+    // turned up from nothing, a rest is a note again
+    const wake = percent > 0 && this.params.steps[index] === 'rest';
+    this.set({ volume: 'draw', levels, ...(wake && { steps: this.params.steps.map((s, i) => (i === index ? 'note' : s)) }) });
+  }
+
+  /** Make one repetition a note, a hold or a rest. Its pitch and its level stay for when it returns. */
+  setStep(index: number, step: Step): void {
+    const steps = [...this.params.steps];
+    steps[index] = step;
+    this.set({ steps });
+  }
+
+  /** Set the tempo from the recording. Returns it, or null if there is none to be heard. */
+  async findTempo(): Promise<number | null> {
+    const { source } = this;
+    const bpm = await this.renderer.tempo();
+    if (bpm !== null && source === this.source) this.set({ sync: true, bpm });
+    return bpm;
+  }
+
   /** Change one repetition's pitch: the pattern becomes CUSTOM, starting from what it was. */
   setPitch(index: number, semitones: number): void {
-    const custom = this.params.pattern === 'custom' ? [...this.params.custom] : toCustom(this.params, this.sung);
+    const custom = this.melody();
     custom[index] = semitones;
     this.set({ pattern: 'custom', custom });
   }
@@ -210,6 +293,7 @@ export class App {
     this.selection = next;
     this.render();
     this.onChange('selection');
+    this.onSelect();
   }
 
   /** The next (1) or previous (-1) suggested ending. */

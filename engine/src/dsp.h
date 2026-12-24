@@ -54,14 +54,29 @@ std::vector<double> pitchMarks(const Buffer& x, const PeriodTrack& track);
 Cycles fixedGrid(int frames, double period);
 
 /**
+ * Holding a note `extra` frames longer. It is sung up to `turn`, back and forth over the stretch
+ * before it, and then to its end: nothing slows down, so a vibrato keeps its speed, and nothing
+ * jumps. Gives the frame of the fragment to sing at each frame of the output.
+ */
+class HoldMap {
+ public:
+  HoldMap(int length, int extra, double turn);
+  double operator()(double frame) const;
+
+ private:
+  double extra, turn, width, speed;
+};
+
+/**
  * The VOICE stretcher: time-domain pitch-synchronous overlap-add (Moulines and Charpentier, 1990).
  *
  * The fragment is cut into two-period grains, one per vocal cycle, and laid down again closer
  * together (higher) or further apart (lower), repeating or skipping cycles so that the length
  * stays the same. Each grain can also be resampled: by the pitch ratio, the formants move with
  * the pitch (a smaller or larger mouth); by 1, they stay where they were; anything between.
+ * `held`: what to read where, and nothing for the same place. The duration is always `length`.
  */
-Channels psola(const Channels& channels, int start, int length, double ratio, double formantRatio, const Cycles& cycles);
+Channels psola(const Channels& channels, int start, int length, double ratio, double formantRatio, const Cycles& cycles, const HoldMap* held = nullptr);
 
 /**
  * The spectral envelopes of some audio, on a fixed grid of a quarter frame. They belong to the
@@ -89,6 +104,6 @@ class Envelopes {
  * pitch; resampling it back to the original length then moves the pitch. Handles anything with
  * more than one pitch (chords, whole mixes, noise), where PSOLA has no cycles to follow.
  */
-Channels vocoder(const Channels& channels, int start, int length, double sampleRate, double ratio, double formantRatio, Envelopes& envelopes);
+Channels vocoder(const Channels& channels, int start, int length, double sampleRate, double ratio, double formantRatio, Envelopes& envelopes, const HoldMap* held = nullptr);
 
 }  // namespace echolalia

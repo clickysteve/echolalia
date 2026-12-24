@@ -33,7 +33,7 @@ const rim = (x: number): number => CY + HW * REST.ol((x - CX) / HW);
 /** the shortest and longest an upper tooth gets */
 const SHORT = 34;
 const LONG = 236;
-const KNOB = 95;
+const KNOB = 86;
 
 function tooth(x: number, w: number, y0: number, y1: number): Path2D {
   const d = Math.sign(y1 - y0);
@@ -67,10 +67,10 @@ const SCRIBBLES: [string, string, number][] = [
   ['M1050 20q30 20 60 0t60 0', '#1c1716', 3],
 ];
 const WALL = SCRIBBLES.map(([d, c, w]) => [new Path2D(d), c, w] as const);
-const LOW = Array.from({ length: 11 }, (_, i) => {
-  const x = CX + (i - 5) * KNOB - 45;
-  const y = bottom(x + 45);
-  return { x, y, body: tooth(x, 90, y + 30, y - 164), shade: path([[x + 81, y - 126], [x + 81, y - 14]]) };
+const LOW = Array.from({ length: 13 }, (_, i) => {
+  const x = CX + (i - 6) * KNOB - 41;
+  const y = bottom(x + 41);
+  return { x, y, body: tooth(x, 82, y + 30, y - 164), shade: path([[x + 74, y - 126], [x + 74, y - 14]]) };
 });
 
 class Gob extends Scene {
@@ -81,7 +81,7 @@ class Gob extends Scene {
   }
 
   constructor(parent: HTMLElement, desk: Desk) {
-    super(parent, [0, 0, W, H], desk, `Pull a tooth down for a lower note, push it up for a higher one; go across them to draw a melody. The gap between the teeth: press it to ${desk.host ? 'catch' : 'play'}.`);
+    super(parent, [0, 0, W, H], desk, `The upper teeth are the repetitions. The gap between the teeth: press it to ${desk.host ? 'catch' : 'play'}.`);
   }
 
   private get wide(): number {
@@ -105,7 +105,7 @@ class Gob extends Scene {
   protected hit({ x, y }: Point): number {
     const i = Math.floor((x - this.left) / this.wide) - 1;
     const r = this.reps[i];
-    return r && y > 120 && y < this.end(i + 1, r.semitones) + 12 ? i : -1;
+    return r && y > 120 && y < this.end(i + 1, this.pitch(r)) + 12 ? i : -1;
   }
   protected override across({ x }: Point): number {
     return Math.max(0, Math.min(this.reps.length - 1, Math.floor((x - this.left) / this.wide) - 1));
@@ -161,12 +161,27 @@ class Gob extends Scene {
     const names: [string, number, number, string][] = [];
     for (let i = 0; i <= reps.length; i++) {
       const r = reps[i - 1];
+      const kind = r ? this.kind(r) : 'note';
+      // held over: the tooth before is as wide as both
+      if (kind === 'hold') continue;
       const st = r?.semitones ?? 0;
       const open = r ? this.singing[r.index]! : 0;
       const quiet = 1 - (r?.gain ?? 1);
       const lit = !!r && this.lit(r.index);
       const x = left + i * wide + 2;
-      const w = wide - 4;
+      if (kind === 'rest') {
+        // a tooth is missing
+        if (wide > 44 || lit) {
+          g.font = `700 ${Math.min(15, wide * 0.3)}px Rubik, Arial, sans-serif`;
+          g.textAlign = 'center';
+          g.fillStyle = lit ? YELLOW : '#a8505f';
+          g.fillText('rest', x + (wide - 4) / 2, Math.max(top(x + wide / 2), 175) + 52);
+        }
+        continue;
+      }
+      let steps = 1;
+      while (r && reps[r.index + steps]?.step === 'hold') steps++;
+      const w = steps * wide - 4;
       const y1 = this.end(i, st, 12 * open + (lit ? 5 : 0));
       const gold = !r || open > 0.05;
       const t = tooth(x, w, 130, y1);
@@ -181,7 +196,18 @@ class Gob extends Scene {
         const y0 = Math.max(top(x + w / 2), 175);
         g.stroke(path([[x + w - 11, y0 + 14], [x + w - 11, Math.max(y0 + 15, y1 - 32)]]));
       }
-      if (this.app.rendered) names.push([this.name(st, false), x + w / 2, y1, lit || (open > 0.3 && wide <= 44) ? this.name(st, lit) : '']);
+      // the notes that sound with it are fillings
+      for (const h of r?.harmony ?? []) {
+        g.fillStyle = '#f2b400';
+        g.strokeStyle = INK;
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.roundRect(x + w * 0.24, Math.max(top(x + w / 2) + 12, y1 - 42 - Math.max(0, h - st - 3) * this.scale), w * 0.52, 9, 4.5);
+        g.fill();
+        g.stroke();
+      }
+      const say = (full: boolean): string => (r ? this.words(r, full) : this.name(0, false));
+      if (this.app.rendered) names.push([say(false), x + w / 2, y1, lit || (open > 0.3 && wide <= 44) ? say(lit) : '']);
     }
     for (const [text, x, y] of names) {
       if (wide <= 44) continue;
@@ -270,9 +296,10 @@ function build(root: HTMLElement, desk: Desk): View {
   kit.endings(lip);
   kit.snap(lip);
   kit.hear(lip);
+  kit.pens(lip);
 
   kit.title(page);
-  const wave = new SoftWave(page, [425, 446, 590, 116], desk.app, desk.snap, { wave: '#8d1f3f', line: INK, fragment: YELLOW, inside: INK, ending: '#c23f63', chosen: YELLOW, ticks: '#8d1f3f' });
+  const wave = new SoftWave(page, [425, 446, 590, 116], desk.app, desk.hands, { wave: '#8d1f3f', line: INK, fragment: YELLOW, inside: INK, ending: '#c23f63', chosen: YELLOW, ticks: '#8d1f3f' });
   const under = kit.box(page, 'row under');
   kit.start(under);
   const facts = kit.facts(under);
@@ -283,11 +310,11 @@ function build(root: HTMLElement, desk: Desk): View {
     const t = LOW[i]!;
     Object.assign(knob.style, { left: `${t.x}px`, top: `${t.y - 158}px` });
   };
-  (['interval', 'formant', 'repeats', null, 'rush', 'decay', 'spread', 'attack', 'release', 'mix'] as const).forEach((id, i) => {
+  (['interval', 'formant', 'repeats', null, 'swing', 'rush', 'decay', 'spread', 'human', 'attack', 'release', 'mix'] as const).forEach((id, i) => {
     if (id) place(kit.knob(page, id).el, i);
     else for (const k of kit.spacing(page)) place(k.el, i);
   });
-  place(kit.level(page).el, 10);
+  place(kit.level(page).el, 12);
 
   // the lower lip, in two rows that follow it
   const along = (depth: number, all: [number, HTMLElement][]): void => {
@@ -304,14 +331,17 @@ function build(root: HTMLElement, desk: Desk): View {
     [96, kit.menu(page, 'method').el],
     [116, kit.menu(page, 'pattern').el],
     [162, kit.scaleOrToolsMenu(page)],
-    [112, kit.menu(page, 'key').el],
+    [108, kit.menu(page, 'harmony').el],
+    [138, kit.menu(page, 'key').el],
     [88, kit.syncMenu(page).el],
     [112, kit.menu(page, 'division').el],
   ]);
   along(0.68, [
+    [112, kit.menu(page, 'rhythm').el],
     [138, kit.menu(page, 'anchor', (s) => `From ${s.toLowerCase()}`).el],
     [86, kit.menu(page, 'tails').el],
     [146, kit.menu(page, 'reverse').el],
+    [98, kit.menu(page, 'volume').el],
     [118, kit.menu(page, 'spreadShape').el],
     [108, kit.menu(page, 'original').el],
     [128, kit.menu(page, 'character').el],
@@ -325,7 +355,7 @@ function build(root: HTMLElement, desk: Desk): View {
   kit.play(go);
   const end = kit.box(page, 'corner right');
   kit.tap(end);
-  kit.catching(end);
+  kit.catching(end, page);
   kit.export(end);
 
   const clock = new Clock();
@@ -333,6 +363,7 @@ function build(root: HTMLElement, desk: Desk): View {
     wave,
     update(what) {
       if (what === 'source') wave.loaded();
+      if (what === 'pen') scene.penned();
       kit.update(what);
     },
     draw() {

@@ -68,18 +68,49 @@ change of speed.
 ## Time
 
 Onsets are computed exactly and rounded to frames at the end, so nothing drifts. RUSH shortens each
-gap by a percentage.
+gap by a percentage. RHYTHM makes the gaps whole numbers of steps, counted from the fragment. SWING
+delays every second step by up to half a step. The point where the original carries on is never swung.
+
+HUMAN moves each repetition by up to 30 ms (never more than a fifth of the gap), 20 cents and a few dB.
+The amounts come from the number of the repetition, not from chance, so playback and export agree.
 
 ## Notes
 
-DOWN, UP and ALTERNATE walk through the notes of the scale, STEP notes at a time (semitones when
-there is no scale). A walk that reaches two octaves turns round.
+DOWN, UP and ALTERNATE walk through the notes of the scale or chord, STEP notes at a time (semitones
+when there is no scale), and turn round at two octaves. Settings from before STEP counted notes carry
+`stepIn: 'semitones'`: they go up in semitones and take the nearest note, as they did when they were
+saved. Changing the pattern, the step or the scale moves them to notes.
 
-The note of the fragment is the median of the pitch track that VOICE uses, so a scoop or a vibrato
-does not move it. With a KEY, the scale is the key's, and the walk starts from wherever that note is
-in it, even outside it. Without one, or when less than 70% of the fragment has a clear pitch, the
-scale is built on the fragment itself. Intervals are exact either way: a note sung 20 cents flat gives
-a cascade 20 cents flat, in tune with the singer. ECHO names the nearest notes.
+Where the scale starts (KEY) matters: a major scale built on the third of a key leaves that key. So
+`engine/listen.ts` looks for the key of the recording. For a single voice it uses the notes held for
+80 ms or more, from the same pitch tracker as VOICE; for a mixture, spectral peaks less their overtones.
+The key is the one whose profile (Krumhansl and Kessler) fits best, less a penalty for notes outside
+it. A minor scale in a major key starts on the relative minor, and the other way round. If the key or
+the note of the fragment is not clear, the scale starts on the fragment, as KEY: FROM THE NOTE does.
+
+Harmony is found in the seven-note scale around the one chosen, and each voice is made from the
+original fragment like everything else.
+
+## Holds and rests
+
+A step can be a note, a hold or a rest. Each keeps its pitch and level, so turning one off moves nothing
+else. A held note is made longer from the fragment itself: it is sung up to the last loud place, back and
+forth over the vowel before that, and on to its end (`holdMap` in `engine/voice.ts`). It is not slowed
+down, so a vibrato keeps its speed. VOICE takes the nearest cycle at each place. CHORD finds each partial's
+frequency from the sound just before the place, and not from the last frame, which may lie the other way.
+If the vowel changes a lot, a long hold makes the change audible as a slow wave.
+
+## Drums
+
+`engine/hits.ts` looks for a sudden rise in level, or in the level of the top end alone (a hat over a
+ringing kick), then finds the onset to the sample. A hit starts 2 ms early, so a 1 ms attack is over
+before the stick lands. It ends at the next hit, when it has died away, or after 0.4 s. Kicks, snares and
+hats are told apart by where their energy is: below 160 Hz, above 3.5 kHz, or neither.
+
+TAPE is the method for drums: it is what a sampler does, and leaves the edge as it was.
+
+FIND compares how suddenly the sound gets louder with itself some beats later, for every tempo from
+70 to 180, over up to eight beats.
 
 ## What the tests hold it to
 

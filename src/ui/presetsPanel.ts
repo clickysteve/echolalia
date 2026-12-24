@@ -5,6 +5,12 @@ import { el, setTip } from './dom';
 import type { Presets } from './presets';
 import { Button, MWindow } from './widgets';
 
+/** what the list says at the right of a preset */
+function tag(id: string): string {
+  const factory = FACTORY_PRESETS.find((f) => f.id === id);
+  return factory ? (factory.drums ? 'DRUMS' : '') : 'YOURS';
+}
+
 export class PresetsPanel {
   private readonly list: HTMLDivElement;
   private readonly remove: Button;
@@ -17,7 +23,7 @@ export class PresetsPanel {
     private presets: Presets,
   ) {
     const [x, y, w, h] = rect;
-    this.win = new MWindow(parent, { title: 'PRESETS', x, y, w, h });
+    this.win = new MWindow(parent, { title: 'PRESETS', role: 'presets', x, y, w, h });
     this.list = el('div', 'presetlist', this.win.body, [5, 5, w - 12, h - 47]);
     this.list.tabIndex = 0;
     this.list.setAttribute('role', 'listbox');
@@ -43,7 +49,7 @@ export class PresetsPanel {
       row.setAttribute('role', 'option');
       const factory = FACTORY_PRESETS.find((f) => f.id === p.id);
       if (factory) setTip(row, factory.about);
-      el('span', 'who', row, undefined, factory ? '' : 'YOURS');
+      el('span', 'who', row, undefined, tag(p.id));
       row.addEventListener('click', () => this.app.usePreset(p));
     }
     this.update();
@@ -51,14 +57,14 @@ export class PresetsPanel {
 
   update(): void {
     const { preset } = this.app;
-    const { edited, mine } = this.presets;
+    const { edited } = this.presets;
     for (const row of this.list.children as Iterable<HTMLElement> & HTMLCollection) {
       const r = row as HTMLElement;
       const on = r.dataset.id === preset?.id;
       if (on && !r.classList.contains('sel')) r.scrollIntoView({ block: 'nearest' });
       r.classList.toggle('sel', on);
       r.setAttribute('aria-selected', String(on));
-      r.lastElementChild!.textContent = on && edited ? 'CHANGED' : mine.some((m) => m.id === r.dataset.id) ? 'YOURS' : '';
+      r.lastElementChild!.textContent = on && edited ? 'CHANGED' : tag(r.dataset.id!);
     }
     this.remove.disabled = !this.presets.removable;
   }

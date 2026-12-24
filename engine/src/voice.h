@@ -28,11 +28,11 @@ class FragmentVoices {
 
   /** How much of the fragment has one clear pitch, 0..1. */
   double voiced() { return cycles(false).track.voiced; }
-  /** The note it is on, or nothing when there is no clear one. */
-  Sung sung();
+  /** The note it is on, as a MIDI number with its fraction, or nothing if it has no one clear pitch. */
+  std::optional<double> note();
   Resolved method(const Params& p);
-  /** The whole fragment at a pitch, without envelope. */
-  std::shared_ptr<const Channels> pitched(double semitones, bool reversed, const Params& p);
+  /** The whole fragment at a pitch, held `hold` frames longer (not on tape), without envelope. */
+  std::shared_ptr<const Channels> pitched(double semitones, bool reversed, const Params& p, int hold = 0);
 
  private:
   struct Pitched {
@@ -40,11 +40,14 @@ class FragmentVoices {
     double semitones;
     bool reversed;
     double formant;
+    int hold;
     size_t bytes;
     std::shared_ptr<const Channels> audio;
   };
   const Cycles& cycles(bool reversed);
-  Channels render(double semitones, bool reversed, Resolved how, double formant);
+  Channels render(double semitones, bool reversed, Resolved how, double formant, int hold);
+  double turn(bool reversed);
+  double levelThrough(const HoldMap& at, int length, bool reversed) const;
 
   const int length;
   const int pad;
@@ -52,7 +55,7 @@ class FragmentVoices {
   double level;
   std::unique_ptr<Cycles> tracks[2];
   std::unique_ptr<Envelopes> envelopes[2];
-  std::optional<Sung> note;
+  std::optional<double> turns[2];
   /** latest last */
   std::list<Pitched> cache;
   size_t cached = 0;
@@ -65,7 +68,7 @@ class FragmentVoices {
 double envelopeAt(int i, int length, double attack, double release);
 /** Equal-power pan, unity in the centre. */
 void panGains(double pan, double& left, double& right);
-/** Add one repetition into a stereo buffer that begins at output frame `origin`. */
-void mixRepetition(const Repetition& rep, const Channels& audio, const Params& p, double sampleRate, Buffer& L, Buffer& R, int origin);
+/** Add one voice of a repetition into a stereo buffer that begins at output frame `origin`. */
+void mixRepetition(const Repetition& rep, double gain, const Channels& audio, const Params& p, double sampleRate, Buffer& L, Buffer& R, int origin);
 
 }  // namespace echolalia

@@ -2,11 +2,12 @@
  * A look: one whole appearance of ECHOLALIA. All of them show the same App and use the same
  * actions, so what you can do, and what you hear, is the same in every one.
  */
-import type { App, Change } from '../app/app';
+import type { App, Change, Listen } from '../app/app';
 import type { Host } from '../app/host';
 import type { Presets } from './presets';
 import type { Tapper } from './settings';
-import type { WaveView } from './waveView';
+import type { WaveHands, WaveView } from './waveView';
+import type { DrawMode, Pen } from './melody';
 
 /** What a look is made from. */
 export interface Desk {
@@ -15,14 +16,22 @@ export interface Desk {
   host: Host | null;
   presets: Presets;
   tapper: Tapper;
-  /** cut at zero crossings */
-  snap: { on: boolean };
+  /** what a hand does in the waveform; `snap`: whether it cuts at zero crossings */
+  hands: WaveHands;
+  /** what a hand draws on the repetitions */
+  pen: Pen;
   maxSeconds: number;
   /** seconds recorded so far, or null when not recording */
   recorded(): number | null;
   chooseFile(): void;
   record(): void;
+  /** the singer; again, the drummer */
   demo(): void;
+  /** what ◀ ▶ step through */
+  listenFor(what: Listen): void;
+  /** null where the host knows the tempo */
+  findTempo: (() => void) | null;
+  draw(what: DrawMode): void;
   exportDialog(): void;
   /** the next or previous suggested ending */
   step(dir: 1 | -1): void;
@@ -34,15 +43,15 @@ export interface Desk {
 }
 
 /** What it has to follow: changes of the App, and of what is not in it. */
-export type News = Change | 'snap' | 'recording' | 'extras';
+export type News = Change | 'snap' | 'pen' | 'recording' | 'extras';
 
 export interface View {
   wave: WaveView;
   update(what: News): void;
   /** once per frame */
   draw(): void;
-  /** the look's own colours window */
-  colours?: () => void;
+  /** the palette has changed: only for a look that uses it */
+  repaint?: () => void;
 }
 
 export interface Look {
@@ -52,6 +61,8 @@ export interface Look {
   /** its size, in its own pixels; it is scaled to the window */
   w: number;
   h: number;
+  /** its height in the plugin, if that has more to show */
+  hosted?: number;
   /** how much larger its pixels are drawn than the pixel look's: pop-ups and dialogs follow */
   big: number;
   build(root: HTMLElement, desk: Desk, screen: HTMLElement): View;
@@ -85,25 +96,28 @@ export function fragmentNumbers(app: App, maxSeconds: number) {
 export const TIPS = {
   load: 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O',
   record: 'Record from the microphone. Press again to stop. Key: R',
-  demo: 'The built-in singer.',
+  demo: 'The built-in singer. Again: the built-in drummer.',
   catch: 'Take the end of the word that was just sung, and set its cascade off. The host can press it too: automate CATCH, or send any MIDI note. Key: C',
   hold: 'Keep this word: from now on every CATCH says it again, at once. It is saved with the song. Key: H',
-  what: 'LAST WORD listens back for the last held syllable, so a late finger still catches it. JUST NOW takes exactly what came before the press.',
   longest: 'The longest piece that CATCH takes, in milliseconds. Drag or type.',
-  beat: 'The first repetition waits for the grid of the song (the note length in TIME). Off: it keeps the rhythm of the word.',
-  previous: 'The previous syllable ending. Key: [',
-  next: 'The next syllable ending. Key: ]',
+  previous: 'The previous one. Key: [',
+  next: 'The next one. Key: ]',
   snap: 'Cut at zero crossings, for cleaner edges.',
   hear: 'Play the fragment by itself. Key: A',
   play: 'Play. Key: Space',
   loop: 'Round and round the cascade while you change things. Off: play the whole recording from the dotted line. Key: L',
   export: 'Save the result as a WAV file. Key: E',
   tap: 'Tap four or more times in time with the recording. Key: T',
+  find: 'Listen to the recording and set its tempo. Best with drums.',
+  listen: 'What ECHOLALIA looks for in the recording. WORDS: the held end of each syllable. HITS: every drum hit. Or only the KICKS, SNARES (claps and rims too) or HATS.',
   sync: 'Spacing in note lengths at a tempo.',
   free: 'Spacing in milliseconds.',
   save: 'Keep the current settings as a preset of your own. The tempo is not part of a preset.',
 } as const;
-export const WHAT_TO_CATCH = [
-  { value: 'word', label: 'LAST WORD' },
-  { value: 'now', label: 'JUST NOW' },
+export const LISTEN_FOR: { value: Listen; label: string }[] = [
+  { value: 'words', label: 'WORDS' },
+  { value: 'hits', label: 'ALL HITS' },
+  { value: 'kick', label: 'KICKS' },
+  { value: 'snare', label: 'SNARES' },
+  { value: 'hat', label: 'HATS' },
 ];

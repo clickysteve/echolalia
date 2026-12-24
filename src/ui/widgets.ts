@@ -12,6 +12,8 @@ export interface WindowOpts {
   y: number;
   w: number;
   h: number;
+  /** the palette role that colours it (src/ui/palettes.ts) */
+  role?: string;
   /** a close box (emmm's triangle): the window can be hidden and shown again */
   closable?: boolean;
   /**
@@ -36,6 +38,7 @@ export class MWindow {
   constructor(parent: HTMLElement, public o: WindowOpts) {
     this.el = el('div', 'mwin', parent, [o.x, o.y, o.w, o.h]);
     this.el.setAttribute('role', 'region');
+    if (o.role) this.el.style.setProperty('--accent', `var(--c-${o.role})`);
     this.el.setAttribute('aria-label', o.tabs ? o.tabs.join(' · ') : o.title);
     const tb = el('div', 'titlebar' + (o.tabs ? ' tabbed' : ''), this.el);
     if (o.tabs) {

@@ -3,7 +3,7 @@
  * WebAssembly. This file starts it and moves numbers and audio in and out; the files next to it
  * give each part its types. Works in a page, a worker, an AudioWorklet and Node.
  */
-import { CHARACTER_IDS, DIVISIONS, ENUMS, KEYS, MAX_REPEATS, SCALES, type EchoParams } from './params';
+import { CHARACTER_IDS, DIVISIONS, ENUMS, MAX_REPEATS, RHYTHMS, SCALES, STEPS, type EchoParams } from './params';
 
 type Pointer = number;
 type Fn = (...args: number[]) => number;
@@ -59,7 +59,7 @@ export class Scratch {
     return at;
   }
   params(p: EchoParams): Pointer {
-    return this.doubles(PARAM_IDS.length + MAX_REPEATS, encodeParams(p));
+    return this.doubles(VALUE_COUNT, encodeParams(p));
   }
   free(): void {
     for (const at of this.held) engine().release!(at);
@@ -80,10 +80,14 @@ export const forgotten = typeof FinalizationRegistry === 'undefined' ? null : ne
 
 /** In the engine's order (kParams). A named value travels as its place in the list. */
 export const PARAM_IDS = [
-  'repeats', 'sync', 'bpm', 'division', 'ms', 'rush', 'anchor', 'pattern', 'interval', 'scale', 'key', 'mode', 'method', 'formant', 'decay', 'spread', 'spreadShape', 'attack', 'release', 'tails', 'reverse', 'mix', 'original', 'character',
+  'repeats', 'sync', 'bpm', 'division', 'ms', 'rush', 'rhythm', 'swing', 'human', 'anchor', 'pattern', 'interval', 'stepIn', 'scale', 'key', 'harmony', 'mode', 'method', 'formant', 'volume', 'decay', 'spread', 'spreadShape', 'attack', 'release', 'tails', 'reverse', 'mix', 'original', 'character',
 ] as const satisfies readonly (keyof EchoParams)[];
 
-export const CHOICES: Partial<Record<keyof EchoParams, readonly string[]>> = { ...ENUMS, key: KEYS, division: Object.keys(DIVISIONS), scale: Object.keys(SCALES), character: CHARACTER_IDS };
+export const CHOICES: Partial<Record<keyof EchoParams, readonly string[]>> = { ...ENUMS, division: Object.keys(DIVISIONS), scale: Object.keys(SCALES), rhythm: Object.keys(RHYTHMS), character: CHARACTER_IDS };
+
+/** After them come the lists, one value for each repetition: melody, volume and steps. */
+export const LANES = ['custom', 'levels', 'steps'] as const satisfies readonly (keyof EchoParams)[];
+export const VALUE_COUNT = PARAM_IDS.length + LANES.length * MAX_REPEATS;
 
 export function encodeParams(p: EchoParams): number[] {
   const values = PARAM_IDS.map((id) => {
@@ -91,7 +95,15 @@ export function encodeParams(p: EchoParams): number[] {
     // an unknown CHARACTER is a clean one
     return typeof v === 'string' ? Math.max(0, CHOICES[id]!.indexOf(v)) : Number(v);
   });
-  return [...values, ...Array.from({ length: MAX_REPEATS }, (_, i) => p.custom[i] ?? 0)];
+  const each = Array.from({ length: MAX_REPEATS }, (_, i) => i);
+  return [...values, ...each.map((i) => p.custom[i] ?? 0), ...each.map((i) => p.levels[i] ?? 100), ...each.map((i) => Math.max(0, STEPS.indexOf(p.steps[i] ?? 'note')))];
+}
+/** And back. */
+export function decodeParams(v: readonly number[]): EchoParams {
+  const lane = (n: number): number[] => v.slice(PARAM_IDS.length + n * MAX_REPEATS, PARAM_IDS.length + (n + 1) * MAX_REPEATS);
+  const p: Record<string, unknown> = { custom: lane(0), levels: lane(1), steps: lane(2).map((i) => STEPS[i] ?? 'note') };
+  PARAM_IDS.forEach((id, i) => (p[id] = id === 'sync' ? v[i] === 1 : (CHOICES[id]?.[v[i]!] ?? v[i])));
+  return p as unknown as EchoParams;
 }
 
 /** The engine's own table of settings (for the test that holds the two together). */

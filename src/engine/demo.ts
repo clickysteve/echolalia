@@ -1,12 +1,11 @@
-/** The built-in singer (the engine generates it: engine/src/demo.cpp). */
+/** The built-in singer and drummer (the engine generates them: engine/src/demo.cpp). */
 import type { Audio } from './voice';
-import { engine, floats, scratch } from './wasm';
+import { engine, floats } from './wasm';
 
-export function demoVoice(sampleRate = 44100): Audio {
-  return scratch((s) => {
-    const n = engine().demoFrames!(sampleRate);
-    const at = s.floats(n);
-    engine().demoInto!(sampleRate, at);
-    return { sampleRate, channels: [floats(at, n).slice()] };
-  });
+function make(drums: number, sampleRate: number): Audio {
+  const n = engine().demoNew!(drums, sampleRate);
+  return { sampleRate, channels: [floats(engine().demoAudio!(), n).slice()] };
 }
+export const demoVoice = (sampleRate = 44100): Audio => make(0, sampleRate);
+/** Two bars at 100 BPM, with a hole at the end to put a fill in. */
+export const demoDrums = (sampleRate = 44100): Audio => make(1, sampleRate);

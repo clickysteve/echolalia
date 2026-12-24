@@ -4,7 +4,8 @@
  */
 import { el, view } from './dom';
 
-export type Role = 'ink' | 'paper' | 'dim' | 'activity' | 'fragment' | 'echo';
+/** accent = the colour of the window it is in */
+export type Role = 'ink' | 'paper' | 'dim' | 'activity' | 'fragment' | 'low' | 'echo' | 'high' | 'accent';
 /** share of ink in each dither */
 export type Tone = 'solid' | 'grey' | 'light' | 'dots';
 
@@ -18,6 +19,7 @@ export class Surface {
   readonly el: HTMLCanvasElement;
   readonly g: CanvasRenderingContext2D;
   private colors = new Map<Role, string>();
+  private notes = new Map<number, string>();
   private patterns = new Map<string, CanvasPattern>();
   private k = 0;
 
@@ -31,6 +33,7 @@ export class Surface {
   /** Forget colours (the palette changed). */
   repaint(): void {
     this.colors.clear();
+    this.notes.clear();
     this.patterns.clear();
   }
 
@@ -63,17 +66,31 @@ export class Surface {
     return c;
   }
 
-  /** A fill style: a role's colour, dithered on nothing (what is under it shows through). */
-  fill(role: Role, tone: Tone = 'solid'): string | CanvasPattern {
-    if (tone === 'solid') return this.color(role);
-    const key = role + tone;
+  /** The colour of a pitch: from the low colour, an octave down, through the middle to the high one. */
+  note(semitones: number): string {
+    const t = Math.max(-1, Math.min(1, semitones / 12));
+    let c = this.notes.get(t);
+    if (!c) {
+      const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      const a = rgb(this.color('echo'));
+      const b = rgb(this.color(t < 0 ? 'low' : 'high'));
+      c = '#' + a.map((v, i) => Math.round(v + (b[i]! - v) * Math.abs(t)).toString(16).padStart(2, '0')).join('');
+      this.notes.set(t, c);
+    }
+    return c;
+  }
+
+  /** A fill style: a colour, dithered on nothing (what is under it shows through). */
+  fill(color: string, tone: Tone = 'solid'): string | CanvasPattern {
+    if (tone === 'solid') return color;
+    const key = color + tone;
     let p = this.patterns.get(key);
     if (!p) {
       const [n, dots] = CELLS[tone];
       const c = document.createElement('canvas');
       c.width = c.height = n;
       const g = c.getContext('2d')!;
-      g.fillStyle = this.color(role);
+      g.fillStyle = color;
       for (const [x, y] of dots) g.fillRect(x, y, 1, 1);
       p = this.g.createPattern(c, 'repeat')!;
       this.patterns.set(key, p);

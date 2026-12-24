@@ -49,17 +49,17 @@ export class FragmentVoices {
   get voiced(): number {
     return engine().voicesVoiced!(this.handle);
   }
-  /** The note it is on (MIDI, with cents as a fraction), or null when there is no clear one. */
-  get sung(): number | null {
-    const v = engine().voicesSung!(this.handle);
+  /** The note it is on, as a MIDI number with its fraction, or null if it has no one clear pitch. */
+  get note(): number | null {
+    const v = engine().voicesNote!(this.handle);
     return Number.isNaN(v) ? null : v;
   }
   method(p: Method): Resolved {
     return RESOLVED[scratch((s) => engine().voicesMethod!(this.handle, s.params(full(p))))]!;
   }
-  /** The whole fragment at a pitch, without envelope. */
-  pitched(semitones: number, reversed: boolean, p: Method & Pick<EchoParams, 'formant'>): Float32Array[] {
-    const n = scratch((s) => engine().voicesPitched!(this.handle, semitones, Number(reversed), s.params(full(p))));
+  /** The whole fragment at a pitch, held `hold` frames longer (not on tape), without envelope. */
+  pitched(semitones: number, reversed: boolean, p: Method & Pick<EchoParams, 'formant'>, hold = 0): Float32Array[] {
+    const n = scratch((s) => engine().voicesPitched!(this.handle, semitones, Number(reversed), s.params(full(p)), hold));
     return Array.from({ length: this.stereo ? 2 : 1 }, (_, c) => floats(engine().voicesAudio!(this.handle, c), n).slice());
   }
 }

@@ -69,8 +69,13 @@ Fragment sourceWindow(const Program& prog, int from, int n) {
   return w;
 }
 
-Cascade::Cascade(std::shared_ptr<FragmentVoices> v, int sourceFrames, const Params& p)
-    : params(p), plan(planCascade(sourceFrames, v->sampleRate, v->fragment, p, v->sung())), method(v->method(p)), voices(std::move(v)), character(p.character, plan.sampleRate) {
+static int roundOf(const Params& p, double sampleRate) {
+  const std::vector<double> t = onsets(p, p.repeats);
+  return std::max(1, int(roundHalfUp(std::min(kMaxCascadeSeconds, t.back() - t.front()) * sampleRate)));
+}
+
+Cascade::Cascade(std::shared_ptr<FragmentVoices> v, int sourceFrames, const Params& p, std::optional<Key> song)
+    : params(p), plan(planCascade(sourceFrames, v->sampleRate, v->fragment, p, {v->note(), song})), method(v->method(p)), round(roundOf(p, plan.sampleRate)), voices(std::move(v)), character(p.character, plan.sampleRate) {
   program.total = plan.total;
   program.dry = plan.dry;
   program.duck = plan.duck;
@@ -82,7 +87,13 @@ Cascade::Cascade(std::shared_ptr<FragmentVoices> v, int sourceFrames, const Para
 void Cascade::step(bool skip) {
   if (finished()) return;
   const Repetition& r = plan.reps[next++];
-  if (!skip) mixRepetition(r, *voices->pitched(r.semitones, r.reversed, params), params, plan.sampleRate, program.wet[0], program.wet[1], plan.wetStart);
+  if (!skip && r.gain > 0) {
+    // added voices sit a little under the melody, and together they are not much louder than it
+    const double share = 1 / std::sqrt(1 + 0.5 * double(r.harmony.size()));
+    const auto sing = [&](double st, double gain) { mixRepetition(r, gain, *voices->pitched(st + r.detune, r.reversed, params, r.hold), params, plan.sampleRate, program.wet[0], program.wet[1], plan.wetStart); };
+    sing(r.semitones, r.gain * share);
+    for (const double st : r.harmony) sing(st, r.gain * share * 0.7);
+  }
   // onsets only move forwards, so nothing more is added before the next one
   const int total = int(program.wet[0].size());
   const int done = finished() ? total : std::min(total, plan.reps[next].start - plan.wetStart);
@@ -130,9 +141,10 @@ std::vector<float> outlines(FragmentVoices& voices, const Plan& plan, const Para
   const double top = std::max(1e-6, double(*std::max_element(own, own + kShapeBins)));
   for (size_t i = 0; i < plan.reps.size(); i++) {
     const Repetition& r = plan.reps[i];
+    if (r.gain <= 0) continue;
     const double attack = (p.attack / 1000) * plan.sampleRate;
     const double release = (p.release / 1000) * plan.sampleRate;
-    outline(*voices.pitched(r.semitones, r.reversed, p), r.length, [&](int k) { return envelopeAt(k, r.length, attack, release) / top; }, out.data() + i * kShapeBins);
+    outline(*voices.pitched(r.semitones + r.detune, r.reversed, p, r.hold), r.length, [&](int k) { return envelopeAt(k, r.length, attack, release) / top; }, out.data() + i * kShapeBins);
   }
   for (int b = 0; b < kShapeBins; b++) own[b] = float(own[b] / top);
   return out;

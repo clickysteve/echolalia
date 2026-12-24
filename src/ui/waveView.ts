@@ -1,10 +1,11 @@
 /**
  * WORD: the recording, and the piece of it to repeat. Drag to select; drag the selection's edges
  * or its middle to adjust it; click it to hear it. The strip under the waveform offers the end of
- * each syllable; the ticks along the top show where the repetitions will land.
+ * each syllable, or each drum hit; the ticks along the top show where the repetitions will land.
  */
 import { snapToZeroCrossing } from '@slopfactory/core/sampler';
 import type { App } from '../app/app';
+import type { Place } from '../app/host';
 import { outputToSource, sourceToOutput, type Audio } from '../engine';
 import { Surface } from './canvas';
 import { localPoint, setTip, trackDrag } from './dom';
@@ -44,6 +45,18 @@ export function snapFrame(a: Audio, frame: number): number {
   return from + Math.round(snapToZeroCrossing(near, (frame - from) / a.sampleRate, 0.005) * a.sampleRate);
 }
 
+/** What a hand does here, and what else there is to see. */
+export interface WaveHands {
+  /** whether edges go to zero crossings */
+  snap: { on: boolean };
+  /** a click takes the sound under it */
+  picks?: (frame: number) => void;
+  /** the bars of the song */
+  place?: () => Place | null;
+  /** where the song is, or -1 */
+  around?: () => number;
+}
+
 export class WaveView {
   protected s: Surface;
   private from = 0;
@@ -55,13 +68,13 @@ export class WaveView {
   /** the room above for the ticks and below for the endings */
   protected readonly top: number = TOP;
   protected readonly strip: number = STRIP;
+  private frames = 0;
 
   constructor(
     parent: HTMLElement,
     rect: [number, number, number, number],
     protected app: App,
-    /** whether edges go to zero crossings */
-    private snap: { on: boolean },
+    protected hands: WaveHands,
     surface = (label: string): Surface => new Surface(parent, ...rect, label),
   ) {
     this.s = surface('Waveform: drag to select the fragment to repeat');
@@ -99,6 +112,9 @@ export class WaveView {
 
   loaded(): void {
     const a = this.app.source!;
+    // round and round: the next time looks like this time, from where one was looking
+    const same = this.frames === a.channels[0]!.length && !!this.hands.place?.();
+    this.frames = a.channels[0]!.length;
     this.peaks = mip(a);
     this.columnsFor = '';
     let top = 0;
@@ -106,7 +122,7 @@ export class WaveView {
     for (const v of this.peaks.lo) top = Math.max(top, -v);
     // quiet recordings are drawn at a readable size
     this.gain = top > 0 ? Math.min(20, 0.95 / top) : 1;
-    this.fit();
+    if (!same) this.fit();
   }
   fit(): void {
     this.view(0, this.extent);
@@ -168,7 +184,7 @@ export class WaveView {
     }
     const { start, end } = app.selection;
     const fixed = zone === 'start' ? end : zone === 'end' ? start : at;
-    const place = (f: number): number => (this.snap.on ? snapFrame(a, Math.max(0, Math.min(app.frames, f))) : f);
+    const place = (f: number): number => (this.hands.snap.on ? snapFrame(a, Math.max(0, Math.min(app.frames, f))) : f);
     trackDrag(
       ev,
       this.s.el,
@@ -187,7 +203,7 @@ export class WaveView {
       ({ moved }) => {
         if (moved) return;
         if (zone === 'inside') void app.audition();
-        else if (zone === 'outside') app.setCursor(at);
+        else if (zone === 'outside') (this.hands.picks ?? ((f) => app.setCursor(f)))(at);
       },
     );
   }
@@ -294,14 +310,15 @@ export class WaveView {
 
     const endX = this.x(app.frames);
     if (endX < w) {
-      g.fillStyle = s.fill('dim', 'dots');
+      g.fillStyle = s.fill(s.color('dim'), 'dots');
       g.fillRect(endX, TOP, w - endX, bottom - TOP);
       s.dotted(Math.round(endX), TOP, bottom - TOP, true, 'ink', 2);
     }
+    this.bars(endX);
     g.fillStyle = s.color('fragment');
     g.fillRect(a, TOP, b - a, bottom - TOP);
     const fine = this.per < 1.5;
-    for (const [from, to, role] of [[0, a, 'ink'], [a, b, 'paper'], [b, w, 'ink']] as const) {
+    for (const [from, to, role] of [[0, a, 'accent'], [a, b, 'paper'], [b, w, 'accent']] as const) {
       g.fillStyle = s.color(role);
       for (let x = Math.max(0, from); x < Math.min(w, to, endX); x++) {
         const y0 = Math.round(mid - hi[x]! * this.gain * half);
@@ -319,8 +336,9 @@ export class WaveView {
     // where the repetitions land
     const plan = app.rendered?.plan;
     if (plan) {
-      g.fillStyle = s.color('echo');
       for (const r of plan.reps) {
+        if (r.gain <= 0) continue;
+        g.fillStyle = s.note(r.semitones);
         const f = this.landing(r.start);
         if (f === null) continue;
         const x = Math.round(this.x(f));
@@ -335,15 +353,49 @@ export class WaveView {
       const x0 = Math.round(this.x(f.start));
       const x1 = Math.round(this.x(f.end));
       const chosen = f.start === app.selection.start && f.end === app.selection.end;
-      g.fillStyle = s.fill('fragment', chosen ? 'solid' : 'grey');
+      g.fillStyle = s.fill(s.color('fragment'), chosen ? 'solid' : 'grey');
       g.fillRect(x0, bottom + 3, Math.max(3, x1 - x0), 4);
     }
     if (!app.looping) {
       const x = Math.round(this.x(app.cursor));
       s.dotted(x, TOP, bottom - TOP, true, 'ink', 2);
     }
-    const at = this.playing;
-    if (at !== null) this.playhead(Math.round(this.x(at)), TOP, bottom - TOP);
+    if (this.around !== null) {
+      g.fillStyle = s.color('ink');
+      g.fillRect(Math.round(this.x(this.around)), TOP, 1, bottom - TOP);
+    }
+    if (this.playing !== null) this.playhead(Math.round(this.x(this.playing)), TOP, bottom - TOP);
+  }
+
+  /** Where the song is in the loop that is shown, while nothing else plays, or null. */
+  protected get around(): number | null {
+    const at = this.hands.around?.() ?? -1;
+    return at >= 0 && !this.app.live.playing ? at : null;
+  }
+  /** The sixteenths, beats and bars of the song: where they are, as far as `endX`. */
+  protected *lines(endX: number): Generator<[number, 'bar' | 'beat' | 'step']> {
+    const place = this.hands.place?.();
+    if (!place) return;
+    const width = (0.25 * place.perBeat) / this.per;
+    const on = (at: number, of: number): boolean => Math.abs(at / of - Math.round(at / of)) < 1e-3;
+    for (let i = Math.ceil(place.from * 4 - 1e-3); ; i++) {
+      const at = i / 4;
+      const x = Math.round(this.x((at - place.from) * place.perBeat));
+      if (x > Math.min(endX, this.s.w)) break;
+      const beat = on(at, place.beat);
+      if (x < 0 || (!beat && width < 5)) continue;
+      yield [x, on(at, place.bar) ? 'bar' : beat ? 'beat' : 'step'];
+    }
+  }
+  private bars(endX: number): void {
+    const { s } = this;
+    const tall = s.h - STRIP - TOP;
+    for (const [x, kind] of this.lines(endX)) {
+      if (kind === 'bar') {
+        s.g.fillStyle = s.color('ink');
+        s.g.fillRect(x, TOP, 1, tall);
+      } else s.dotted(x, TOP, tall, true, kind === 'beat' ? 'ink' : 'dim', kind === 'beat' ? 2 : 4);
+    }
   }
 
   private playhead(x: number, y: number, h: number): void {

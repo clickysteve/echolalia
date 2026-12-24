@@ -6,9 +6,10 @@ using namespace echolalia;
 
 namespace {
 constexpr juce::uint32 kLetGo = 400;
-constexpr int kMelody = kParamCount;
-constexpr int kExtras = kMelody + kMaxRepeats;
+constexpr int kExtras = kValueCount;
 constexpr int kHostTempo = kExtras + EcholaliaProcessor::extraCount - 1;
+/** a take is a few megabytes: with one on every hit, the page gets only so many */
+constexpr juce::uint32 kBetweenTakes = 400;
 
 /** What the page keeps between visits (presets, colours): one file for every host, not one in each. */
 class Store {
@@ -184,11 +185,11 @@ void EcholaliaEditor::render(const juce::var& m) {
   processor.live.ask(m["serial"]);
 }
 
-/** Everything the page can set has a number: the engine's settings, the melody, then the extras. */
+/** Everything the page can set has a number: the engine's settings (Params::get), then the extras. */
 void EcholaliaEditor::change(int i, double value) {
   if (i < 0 || i >= kHostTempo || !std::isfinite(value)) return;
   if (i >= kExtras) press(processor.extra(i - kExtras + 1), value);
-  else if (i >= kMelody) processor.setCustom(i - kMelody, value);
+  else if (i >= kParamCount) processor.setLane(i - kParamCount, value);
   else if (auto* p = processor.param(i)) press(p, value);
   else if (!processor.hostTempo) processor.bpm = juce::jlimit(30.0, 300.0, value);
   // it knows what it has just said: an echo could arrive after its next change, and undo that
@@ -198,10 +199,10 @@ void EcholaliaEditor::change(int i, double value) {
 std::vector<double> EcholaliaEditor::current() const {
   const auto s = processor.settings();
   std::vector<double> v;
-  for (int i = 0; i < kParamCount; i++) v.push_back(rounded(s.params.get(i)));
-  for (const double st : s.params.custom) v.push_back(rounded(st));
+  for (int i = 0; i < kValueCount; i++) v.push_back(rounded(s.params.get(i)));
   for (int i = EcholaliaProcessor::hold; i < EcholaliaProcessor::extraCount; i++) v.push_back(rounded(EcholaliaProcessor::valueOf(processor.extra(i))));
   v.push_back(processor.hostTempo);
+  v.push_back(processor.sideThere);
   return v;
 }
 
@@ -289,8 +290,10 @@ void EcholaliaEditor::timerCallback() {
     o->setProperty("session", processor.session);
     o->setProperty("monitor", live.monitor.load());
   }
-  if (const Take t = live.take(); t.audio && t.id != knownTake) {
+  const Take taken = live.take();
+  if (const Take& t = taken; t.audio && t.whole && t.id != knownTake && (!knownTake || time - tookAt >= kBetweenTakes)) {
     knownTake = t.id;
+    tookAt = time;
     auto* d = new juce::DynamicObject();
     d->setProperty("id", t.id);
     d->setProperty("name", juce::String(t.name));
@@ -298,9 +301,14 @@ void EcholaliaEditor::timerCallback() {
     d->setProperty("channels", int(t.audio->channels.size()));
     d->setProperty("start", t.selection.start);
     d->setProperty("end", t.selection.end);
+    if (const auto& p = t.place) {
+      // for the lines: how long a beat is, and where in the bar this begins
+      const double from = std::fmod(p->ppq - p->barAt, p->bar);
+      d->setProperty("place", juce::Array<juce::var>{from < -1e-9 ? from + p->bar : std::max(0.0, from), p->bar, p->beat, 60 / p->bpm * t.audio->sampleRate});
+    }
     o->setProperty("take", d);
   }
-  if (const auto p = live.picture(); p && p != knownPicture && !p->shapes.empty()) {
+  if (const auto p = live.picture(); p && p != knownPicture && p->take == knownTake && !p->shapes.empty()) {
     knownPicture = p;
     const Plan& plan = p->cascade->plan;
     auto* d = new juce::DynamicObject();
@@ -309,13 +317,22 @@ void EcholaliaEditor::timerCallback() {
     d->setProperty("method", int(p->cascade->method));
     d->setProperty("start", plan.fragment.start);
     d->setProperty("end", plan.fragment.end);
-    d->setProperty("sung", plan.sung ? juce::var(*plan.sung) : juce::var());
+    d->setProperty("note", plan.tuning.note ? juce::var(*plan.tuning.note) : juce::var());
+    d->setProperty("song", plan.tuning.song ? plan.tuning.song->root + (plan.tuning.song->minor ? 12 : 0) : -1);
     juce::Array<juce::var> shapes;
     for (const float v : p->shapes) shapes.add(juce::roundToInt(v * 1000));
     d->setProperty("shapes", shapes);
     o->setProperty("picture", d);
   }
-  juce::Array<juce::var> transport{live.playing.load(), live.position.load(), rounded(live.level.load()), live.soundingTake.load() == knownTake ? live.sounding.load() : -1};
+  // BARS: where the song is in the loop that the window shows
+  int around = -1;
+  if (const double at = processor.songAt; taken.place && taken.id == knownTake && !std::isnan(at) && juce::roundToInt(EcholaliaProcessor::valueOf(processor.extra(EcholaliaProcessor::when))) == int(When::bars)) {
+    const double period = kBars[juce::jlimit(0, kBarCount - 1, juce::roundToInt(EcholaliaProcessor::valueOf(processor.extra(EcholaliaProcessor::bars))))] * processor.songBar;
+    const double in = std::fmod(at - taken.place->ppq, period);
+    const double frame = (in < 0 ? in + period : in) * 60 / taken.place->bpm * taken.audio->sampleRate;
+    if (frame < taken.audio->frames()) around = int(frame);
+  }
+  juce::Array<juce::var> transport{live.playing.load(), live.position.load(), rounded(live.level.load()), live.soundingTake.load() == knownTake ? live.sounding.load() : -1, live.hears.load(), around};
   if (const auto text = juce::JSON::toString(transport, true); text != knownTransport) {
     knownTransport = text;
     o->setProperty("transport", transport);

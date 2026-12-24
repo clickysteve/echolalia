@@ -1,9 +1,8 @@
 /** What the mouths of every soft look have in common: how wide they are open, and time. */
 import { MAX_REPEATS, type Repetition } from '../../engine';
 import { Surface } from '../canvas';
-import { setTip } from '../dom';
 import type { Desk } from '../look';
-import { Melody, MELODY_LABEL, type Point } from '../melody';
+import { Melody, MELODY_LABEL, type DrawMode, type Point } from '../melody';
 
 const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Seconds that pass only for those who like things to move. */
@@ -25,13 +24,32 @@ export abstract class Scene extends Melody {
   protected readonly singing = new Float32Array(MAX_REPEATS);
   protected clock = 0;
 
-  constructor(parent: HTMLElement, rect: [number, number, number, number], protected readonly desk: Desk, tip: string) {
-    super(new Surface(parent, ...rect, MELODY_LABEL, true), desk.app);
-    setTip(this.s.el, `${tip} Shift: tenths of a semitone. Double-click: back to the original pitch. Keys: ← → choose, ↑ ↓ change.`);
+  constructor(parent: HTMLElement, rect: [number, number, number, number], protected readonly desk: Desk, private readonly about: string) {
+    super(new Surface(parent, ...rect, MELODY_LABEL, true), desk.app, desk.pen);
+    this.penned();
+  }
+  protected override tip(mode: DrawMode): string {
+    return `${this.about} ${super.tip(mode)}`;
   }
 
   protected get reps(): Repetition[] {
     return this.app.rendered?.plan.reps ?? [];
+  }
+
+  /** What there is to see of it: a hold of a rest is one more rest. */
+  protected kind(r: Repetition): Repetition['step'] {
+    if (r.step !== 'hold') return r.gain > 0 ? 'note' : 'rest';
+    return this.reps[this.held(r.index)]!.gain > 0 ? 'hold' : 'rest';
+  }
+  /** A hold goes on at the pitch it holds. */
+  protected pitch(r: Repetition): number {
+    return this.kind(r) === 'hold' ? this.reps[this.held(r.index)]!.semitones : r.semitones;
+  }
+  /** What is written on it, in the way of drawing that is on; `lit`: it is the one in hand. */
+  protected words(r: Repetition, lit: boolean): string {
+    const kind = this.kind(r);
+    if (kind !== 'note') return kind === 'hold' ? 'hold' : 'rest';
+    return this.mode === 'level' ? `${Math.round(100 * r.gain)}%` : this.name(r.semitones, lit);
   }
 
   draw(clock: number): void {

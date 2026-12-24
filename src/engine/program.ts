@@ -4,6 +4,7 @@
  * and export use the same function, so what you export is what you heard.
  */
 import { CHARACTER_IDS, type EchoParams } from './params';
+import { encodeKey, type Key, type Tuning } from './pitch';
 import { clampFragment, decodePlan, PLAN_SIZE, type Fragment, type Plan } from './schedule';
 import { FragmentVoices, RESOLVED, type Audio, type Resolved } from './voice';
 import { doubles, engine, floats, scratch } from './wasm';
@@ -46,18 +47,20 @@ export interface Rendered {
   plan: Plan;
   program: Program;
   method: Resolved;
+  tuning: Tuning;
   /** each repetition's outline (peaks, 0..1 of the fragment's own peak), then the fragment's */
   shapes: Float32Array[];
 }
 
-export function renderCascade(source: Audio, selection: Fragment, p: EchoParams, voices?: FragmentVoices): Rendered {
+/** `song`: the key of the recording. The fragment's own note the engine hears for itself. */
+export function renderCascade(source: Audio, selection: Fragment, p: EchoParams, voices?: FragmentVoices, song: Key | null = null): Rendered {
   const { sampleRate } = source;
   const frames = source.channels[0]!.length;
   const f = clampFragment(selection, frames, sampleRate);
   const mine = voices && voices.fragment.start === f.start && voices.fragment.end === f.end ? null : new FragmentVoices(source, f);
   const v = mine ?? voices!;
   const e = engine();
-  const cascade = scratch((s) => e.cascadeNew!(v.handle, frames, s.params(p)));
+  const cascade = scratch((s) => e.cascadeNew!(v.handle, frames, s.params(p), encodeKey(song)));
   try {
     return scratch((s) => {
       const at = s.doubles(PLAN_SIZE);
@@ -70,6 +73,7 @@ export function renderCascade(source: Audio, selection: Fragment, p: EchoParams,
       return {
         plan,
         method: RESOLVED[e.cascadeMethod!(cascade)]!,
+        tuning: { note: v.note, song },
         shapes: Array.from({ length: plan.reps.length + 1 }, (_, i) => floats(all + i * SHAPE_BINS * 4, SHAPE_BINS).slice()),
         program: { sampleRate, total: plan.total, dry: plan.dry, duck: plan.duck, dryGain: g.dry, wetGain: g.wet, wetAt: plan.wetStart, wet },
       };
@@ -114,13 +118,14 @@ export function readProgram(prog: Program, source: readonly Float32Array[], from
   engine().programFree!(handle);
 }
 
-/** The whole output, stereo. */
-export function renderProgram(prog: Program, source: readonly Float32Array[], block = 65536): [Float32Array, Float32Array] {
-  const out: [Float32Array, Float32Array] = [new Float32Array(prog.total), new Float32Array(prog.total)];
+/** The whole output, or the part from `from` to `to`, stereo. */
+export function renderProgram(prog: Program, source: readonly Float32Array[], block = 65536, from = 0, to = prog.total): [Float32Array, Float32Array] {
+  const length = Math.max(0, to - from);
+  const out: [Float32Array, Float32Array] = [new Float32Array(length), new Float32Array(length)];
   const handle = uploadProgram(prog);
-  for (let at = 0; at < prog.total; at += block) {
-    const n = Math.min(block, prog.total - at);
-    readUploaded(handle, source, at, out[0].subarray(at, at + n), out[1].subarray(at, at + n), n);
+  for (let at = 0; at < length; at += block) {
+    const n = Math.min(block, length - at);
+    readUploaded(handle, source, from + at, out[0].subarray(at, at + n), out[1].subarray(at, at + n), n);
   }
   engine().programFree!(handle);
   return out;

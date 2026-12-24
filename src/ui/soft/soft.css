@@ -58,6 +58,7 @@
     --dim: var(--s-ink);
     --activity: var(--s-hot);
     --selection: var(--s-ink);
+    --accent: var(--s-ink);
     --font: var(--s-font);
     font: 500 15px/1.2 var(--s-font);
     color: var(--ink);
@@ -424,6 +425,53 @@
     display: flex;
     flex: 1 1 auto;
   }
+  .msel.listen {
+    flex: 0 0 90px;
+  }
+  .seg.pens {
+    flex: none;
+  }
+  .lamp {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+  }
+  .lamp.lit {
+    background: var(--s-warm);
+  }
+  .btn.when {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .when-card {
+    position: absolute;
+    z-index: 5;
+    width: 470px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--paper);
+    color: var(--ink);
+    border: 4px solid var(--ink);
+    border-radius: 24px;
+    box-shadow: 0 10px 0 rgb(0 0 0 / 25%);
+  }
+  .when-card.hidden {
+    display: none;
+  }
+  .when-card .num {
+    min-width: 38px;
+  }
+  #screen .when-card .knobs {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 14px;
+    margin: 0;
+  }
   .logo-soft {
     position: absolute;
     margin: 0;
@@ -507,7 +555,7 @@
   height: 336px;
   padding: 14px 24px;
   display: grid;
-  grid-template-columns: 336px 320px 372px 1fr;
+  grid-template-columns: 334px 330px 396px 1fr;
   gap: 16px;
   background: #4a1a57;
   border-top: 5px solid var(--ink);
@@ -533,7 +581,7 @@
 }
 #screen .tongue .panel .head .msel {
   flex: none;
-  width: 116px;
+  width: 176px;
   height: 28px;
 }
 #screen .tongue .panel .head .btn {
@@ -583,8 +631,28 @@
   margin-top: auto;
 }
 #screen .tongue .eye {
-  width: 82px;
+  flex: 0 1 82px;
+  min-width: 0;
   color: var(--paper);
+}
+#screen .tongue .when-card .eye,
+#screen .tongue .when-card .eye .name {
+  color: var(--ink);
+}
+#screen .tongue .when-card {
+  left: 500px;
+  top: 250px;
+  --iris: #1fb5a8;
+  --lid: #ff7f9f;
+}
+#screen .tongue .pens {
+  position: absolute;
+  right: 26px;
+  top: 98px;
+}
+#screen .tongue .pens .btn {
+  padding: 0 7px;
+  font-size: 13px;
 }
 #screen .tongue .eye .name {
   font-size: 13px;
@@ -648,12 +716,6 @@
 #screen .gob .uplip > * {
   pointer-events: auto;
 }
-#screen .gob .uplip .text {
-  padding: 8px 12px;
-  border-radius: 17px;
-  background: var(--ink);
-  color: #fff;
-}
 #screen .gob .title {
   position: absolute;
   left: 460px;
@@ -679,9 +741,16 @@
 }
 #screen .gob .dial {
   position: absolute;
-  width: 90px;
+  width: 82px;
   padding-top: 8px;
   gap: 4px;
+}
+#screen .gob .when-card {
+  right: 22px;
+  bottom: 290px;
+}
+#screen .gob .when-card .dial {
+  position: relative;
 }
 #screen .gob .dial.hidden {
   display: none;
@@ -821,11 +890,19 @@
   gap: 5px;
 }
 #screen .throat .word .num {
-  min-width: 70px;
+  min-width: 64px;
+  padding: 0 4px;
   background: #ffe9a3;
 }
 #screen .throat .word .btn {
-  padding: 0 9px;
+  padding: 0 8px;
+}
+#screen .throat .word .rec {
+  min-width: 78px;
+}
+#screen .throat .word .listen {
+  flex-basis: 84px;
+  padding: 0 20px 0 9px;
 }
 #screen .throat .side {
   position: absolute;
@@ -920,8 +997,24 @@
   stroke-width: 2.5;
   stroke-linecap: round;
 }
-#screen .throat .tapping {
-  align-self: center;
+#screen .throat .knobs.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#screen .throat .lick svg {
+  width: 100%;
+  height: auto;
+}
+#screen .throat .when-card {
+  left: 340px;
+  top: 90px;
+}
+#screen .throat .when-card .lick {
+  flex: 1;
+}
+#screen .throat .pens {
+  position: absolute;
+  right: 616px;
+  top: 24px;
 }
 #screen .throat .go {
   gap: 8px;
@@ -937,4 +1030,25 @@
   background: #ff3d3d;
   color: var(--ink);
   font: 400 34px/1 Shrikhand, 'Arial Black', serif;
+}
+/* the row of what it catches holds four things in the width of three */
+#screen .throat .btn.when,
+#screen .throat .btn.when ~ * {
+  font-size: 13px;
+}
+#screen .throat .btn.when {
+  margin-left: -26px;
+  gap: 4px;
+}
+#screen .throat .btn.when,
+#screen .throat .btn.when ~ .btn {
+  padding: 0 8px;
+}
+#screen .throat .btn.when ~ .num {
+  min-width: 0;
+  padding: 0 4px;
+}
+#screen .throat .btn.when ~ .msel.listen {
+  flex: 1 0 106px;
+  padding: 0 21px 0 9px;
 }

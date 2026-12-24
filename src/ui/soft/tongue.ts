@@ -28,6 +28,8 @@ const BY_PITCH: [number, LipColours][] = [
   [-10, ['#2f6bff', '#5b8dff', '#1a3fb0', '#c4d6ff']],
   [-Infinity, ['#12a5a0', '#2cc9bd', '#0b6a6c', '#c9fff4']],
 ];
+/** a rest */
+const QUIET: LipColours = ['#8d7f95', '#a99cb0', '#5f5268', '#d8d0dc'];
 const RAYS = ['#ff8a1f', '#ffd23f', '#ff4f8b', CREAM, '#1fb5a8'];
 
 const W = 1440;
@@ -46,7 +48,7 @@ class Tongue extends Scene {
   private size = 76;
 
   constructor(parent: HTMLElement, desk: Desk) {
-    super(parent, [0, 0, W, H], desk, `Drag a mouth up or down to change its pitch; drag across them to draw a melody. The big mouth: press it to ${desk.host ? 'catch' : 'play'}.`);
+    super(parent, [0, 0, W, H], desk, `The big mouth: press it to ${desk.host ? 'catch' : 'play'}. Every other one is a repetition.`);
   }
 
   protected get unit(): number {
@@ -72,7 +74,7 @@ class Tongue extends Scene {
 
   /** Room for the whole melody; while a hand is drawing, only ever more. */
   private makeRoom(): void {
-    const most = this.reps.reduce((m, r) => Math.max(m, Math.abs(r.semitones)), 0);
+    const most = this.reps.reduce((m, r) => Math.max(m, ...[this.pitch(r), ...(r.gain > 0 ? r.harmony : [])].map(Math.abs)), 0);
     // (the plugin's panel for the word reaches lower)
     const want = (most <= 13 ? 8.6 : most <= 17 ? 5.9 : 101 / MAX_SEMITONES) * (this.desk.host ? 0.72 : 1);
     if (want < this.scale || !this.dragging) this.scale += (want - this.scale) * 0.25;
@@ -85,7 +87,7 @@ class Tongue extends Scene {
     this.step = Math.min(150, 880 / Math.max(1, n));
     // many mouths stand in front of each other rather than shrink to nothing
     this.size = Math.min(76, Math.max(34, this.step * 0.55));
-    this.spots = reps.map((r) => [FIRST + (r.index + 0.2) * this.step, this.y(r.semitones)]);
+    this.spots = reps.map((r) => [FIRST + (r.index + 0.2) * this.step, this.y(this.pitch(r))]);
 
     this.sky(g);
     const pts: XY[] = [[X - 52, Y + 26], [X + 40, Y + 34], [X + 150, Y + 44], [X + 222, Y + 14], ...this.spots.map(([x, y], i): XY => [x, y + 6 + this.wobble(i)])];
@@ -122,8 +124,27 @@ class Tongue extends Scene {
       const [x, y0] = this.spots[r.index]!;
       const y = y0 + this.wobble(r.index);
       const open = this.singing[r.index]!;
-      const colours = BY_PITCH.find(([from]) => r.semitones >= from)![1];
-      drawLips(g, mouth(x, y, this.size * (0.55 + 0.45 * r.gain) * (1 + 0.16 * open + (this.lit(r.index) ? 0.08 : 0)), 0.16 + 0.84 * open, colours, { teeth: 6 }), { ink: INK });
+      const lit = this.lit(r.index);
+      const kind = this.kind(r);
+      if (kind === 'hold') {
+        // the tongue goes on: only a bump on it
+        g.fillStyle = lit ? '#ffd23f' : '#ffb3c4';
+        g.strokeStyle = '#c93a68';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.ellipse(x, y + 2, Math.min(15, this.size * 0.24), Math.min(11, this.size * 0.18), 0, 0, TAU);
+        g.fill();
+        g.stroke();
+        continue;
+      }
+      if (kind === 'rest') {
+        drawLips(g, mouth(x, y, this.size * (lit ? 0.56 : 0.48), 0, QUIET), { ink: INK });
+        continue;
+      }
+      const colours = (st: number): LipColours => BY_PITCH.find(([from]) => st >= from)![1];
+      // the ones who sing along
+      for (const st of r.harmony) drawLips(g, mouth(x + Math.min(this.size, this.step * 0.5), y - 8 - (st - r.semitones) * this.scale, this.size * (0.24 + 0.16 * r.gain) * (1 + 0.16 * open), 0.2 + 0.8 * open, colours(st), { teeth: 4 }), { ink: INK });
+      drawLips(g, mouth(x, y, this.size * (0.5 + 0.5 * r.gain) * (1 + 0.16 * open + (lit ? 0.08 : 0)), 0.16 + 0.84 * open, colours(r.semitones), { teeth: 6 }), { ink: INK });
       if (open < 0.06) continue;
       g.strokeStyle = CREAM;
       for (let k = 1; k <= 3; k++) {
@@ -137,7 +158,8 @@ class Tongue extends Scene {
       const lit = this.lit(r.index);
       if (this.step < 44 && !lit && this.singing[r.index]! < 0.3) continue;
       const [x, y] = this.spots[r.index]!;
-      this.tag(g, this.name(r.semitones, lit), x, y + this.size * (0.8 + 0.35 * this.singing[r.index]!) + 11, { font: FONT, size: 14, fill: lit ? '#ffd23f' : INK, ink: lit ? INK : CREAM });
+      if (this.kind(r) === 'hold' && !lit && this.mode !== 'step') continue;
+      this.tag(g, this.words(r, lit), x, y + this.size * (0.8 + 0.35 * this.singing[r.index]!) + 11, { font: FONT, size: 14, fill: lit ? '#ffd23f' : INK, ink: lit ? INK : CREAM });
     }
   }
   private wobble(i: number): number {
@@ -265,18 +287,19 @@ function build(root: HTMLElement, desk: Desk): View {
   kit.box(top, 'gap');
   kit.endings(top);
   kit.hear(top);
-  const wave = new SoftWave(kit.box(word, 'wave'), [0, 0, 524, 84], desk.app, desk.snap, { wave: INK, line: INK, fragment: '#ee2b2b', inside: CREAM, ending: '#ffb01f', chosen: '#ee2b2b', ticks: '#8b35d6' });
+  const wave = new SoftWave(kit.box(word, 'wave'), [0, 0, 524, 84], desk.app, desk.hands, { wave: INK, line: INK, fragment: '#ee2b2b', inside: CREAM, ending: '#ffb01f', chosen: '#ee2b2b', ticks: '#8b35d6' });
   const under = kit.box(word, 'row');
   kit.start(under);
   kit.length(under);
   kit.snap(under);
   kit.title(under);
-  if (desk.host) kit.catching(kit.box(word, 'row catching'));
+  if (desk.host) kit.catching(kit.box(word, 'row catching'), page);
 
   const bar = kit.box(page, 'presetbar row');
   kit.presets(bar);
   kit.save(bar);
   const facts = kit.facts(page);
+  kit.pens(page);
 
   const panels = kit.box(page, 'panels');
   const panel = (name: string): { head: HTMLElement; row: () => HTMLElement; knobs: () => HTMLElement } => {
@@ -288,13 +311,14 @@ function build(root: HTMLElement, desk: Desk): View {
     return { head, row: () => kit.box(p, 'row'), knobs: () => kit.box(p, 'knobs') };
   };
   const pitch = panel('Pitch');
-  kit.sung(pitch.head);
   kit.menu(pitch.head, 'key');
   const how = pitch.row();
   kit.seg(how, 'mode');
   kit.menu(how, 'method');
   kit.seg(pitch.row(), 'pattern');
-  kit.scaleOrTools(pitch.row());
+  const notes = pitch.row();
+  kit.scaleOrTools(notes);
+  kit.menu(notes, 'harmony');
   const pk = pitch.knobs();
   kit.knob(pk, 'interval');
   kit.knob(pk, 'formant');
@@ -305,21 +329,24 @@ function build(root: HTMLElement, desk: Desk): View {
   const when = time.row();
   kit.sync(when);
   kit.menu(when, 'division');
-  const from = time.row();
-  kit.text(from, 'Count from');
-  kit.seg(from, 'anchor');
+  const falls = time.row();
+  kit.menu(falls, 'rhythm');
+  kit.menu(falls, 'anchor', (s) => `From ${s.toLowerCase()}`);
   const tk = time.knobs();
   kit.knob(tk, 'repeats');
   kit.spacing(tk);
+  kit.knob(tk, 'swing');
   kit.knob(tk, 'rush');
 
   const shape = panel('Shape');
   const tails = shape.row();
   kit.seg(tails, 'tails');
   kit.menu(tails, 'reverse');
-  kit.seg(shape.row(), 'spreadShape');
+  const moves = shape.row();
+  kit.menu(moves, 'volume');
+  kit.menu(moves, 'spreadShape');
   const sk = shape.knobs();
-  for (const id of ['decay', 'spread', 'attack', 'release'] as const) kit.knob(sk, id);
+  for (const id of ['decay', 'spread', 'attack', 'release', 'human'] as const) kit.knob(sk, id);
 
   const out = panel('Out loud');
   const go = out.row();
@@ -340,6 +367,7 @@ function build(root: HTMLElement, desk: Desk): View {
     wave,
     update(what) {
       if (what === 'source') wave.loaded();
+      if (what === 'pen') scene.penned();
       kit.update(what);
     },
     draw() {

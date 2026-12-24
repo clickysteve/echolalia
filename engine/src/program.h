@@ -41,11 +41,13 @@ Fragment sourceWindow(const Program& prog, int from, int n);
  */
 class Cascade {
  public:
-  Cascade(std::shared_ptr<FragmentVoices> voices, int sourceFrames, const Params& p);
+  Cascade(std::shared_ptr<FragmentVoices> voices, int sourceFrames, const Params& p, std::optional<Key> song);
 
   const Params params;
   const Plan plan;
   const Resolved method;
+  /** frames from the first repetition to where it could start again */
+  const int round;
   Program program;
 
   /** frames of `program.wet` that are finished */
