@@ -136,8 +136,11 @@ test('trims the silence at the start, of the export and of the loop', async ({ a
   expect(plan!.total - audio.frames).toBeGreaterThan(0.48 * SR);
   expect(plan!.total - audio.frames).toBeLessThan(0.52 * SR);
   expect(peak(audio.channels[0]!, 0, 0.03 * SR)).toBeGreaterThan(0.01);
-  const start = await app.evaluate(() => window.echolalia.loop()!.start);
-  expect(start).toBeGreaterThan(0.48 * SR);
+  const start = () => app.evaluate(() => window.echolalia.loop()!.start);
+  expect(await start()).toBeGreaterThan(0.48 * SR);
+  // and the same switch on the main window
+  await button(app, 'TRIM').click();
+  expect(await start()).toBeLessThan(0.48 * SR);
 });
 
 test('exports a loop of whole bars, the tails brought round to the start', async ({ app }) => {

@@ -332,6 +332,9 @@ export class Kit {
   snap(parent: HTMLElement): void {
     const b = this.button(parent, 'SNAP', TIPS.snap, this.desk.toggleSnap);
     this.on(['source', 'selection', 'snap'], () => (b.on = this.desk.hands.snap.on));
+    if (this.desk.host) return;
+    const trim = this.button(parent, 'TRIM', TIPS.trim, this.desk.toggleTrim);
+    this.on(['source', 'transport'], () => (trim.on = this.desk.app.trim));
   }
   start(parent: HTMLElement): void {
     this.number(parent, 'Starts', 'start');

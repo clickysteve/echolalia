@@ -173,13 +173,36 @@ let recordingAsked = false;
 /** seconds of warning before a take starts */
 const COUNT_IN = 3;
 /** while counting in: when the take starts (ms), and the timer that shows it */
-let countIn: { at: number; timer: number; el: HTMLElement } | null = null;
+let countIn: { at: number; timer: number; el: HTMLElement; beeps: AudioContext } | null = null;
 
 function endCountIn(): void {
   if (!countIn) return;
   window.clearInterval(countIn.timer);
   countIn.el.remove();
+  void countIn.beeps.close();
   countIn = null;
+}
+
+/**
+ * A short beep on each number, none on the start: the last has a second to die away before the take
+ * begins, so the microphone does not keep it.
+ */
+function countBeeps(): AudioContext {
+  const ctx = new AudioContext();
+  for (let i = 0; i < COUNT_IN; i++) {
+    const t = ctx.currentTime + i;
+    const [tone, gain] = [ctx.createOscillator(), ctx.createGain()];
+    tone.frequency.value = 880;
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(0.25, t + 0.005);
+    gain.gain.setValueAtTime(0.25, t + 0.07);
+    gain.gain.linearRampToValueAtTime(0, t + 0.09);
+    tone.connect(gain).connect(ctx.destination);
+    tone.start(t);
+    tone.stop(t + 0.1);
+  }
+  void ctx.resume();
+  return ctx;
 }
 
 /** The microphone is already open; what it hears until the count is over is thrown away. */
@@ -195,7 +218,7 @@ function startCountIn(): void {
     say('Recording. Press RECORD again to stop.', 600);
     tell('recording');
   }, 50);
-  countIn = { at, timer, el: box };
+  countIn = { at, timer, el: box, beeps: countBeeps() };
   say('Get ready. Press RECORD again to cancel.', 10);
 }
 
@@ -342,6 +365,10 @@ const desk: Desk = {
   audition,
   press: (e) => host && press(host, e),
   toggleHold: () => host?.setExtra('hold', !host.extras.hold),
+  toggleTrim() {
+    app.setTrim(!app.trim);
+    save();
+  },
   toggleSnap() {
     hands.snap.on = !hands.snap.on;
     tell('snap');
@@ -479,7 +506,7 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: app.live.playing && !app.auditioning ? 'Stop' : 'Play', key: 'Space', action: () => app.toggle() },
       { label: 'Hear the fragment', key: 'A', action: audition },
       { label: 'Loop the cascade', key: 'L', checked: app.looping, action: () => app.setLooping(!app.looping) },
-      ...(host ? [] : [{ label: 'Trim silence at the start', checked: app.trim, action: () => (app.setTrim(!app.trim), save()) }]),
+      ...(host ? [] : [{ label: 'Trim silence at the start', checked: app.trim, action: () => desk.toggleTrim() }]),
       { label: 'Tap the tempo', key: 'T', action: () => tapper.tap(), disabled: !!host?.hostTempo },
       { label: 'Find the tempo', action: () => void findTempo(), disabled: !!host },
     ],

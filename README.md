@@ -17,7 +17,7 @@ In the browser: <https://clickysteve.github.io/echolalia/>. In your DAW, on a ru
 
 ## Use it
 
-1. **LOAD**, **RECORD** (it counts you in from three), or drop in a recording. (A built-in singer is there when you first open it.)
+1. **LOAD**, **RECORD** (it counts you in from three, with a beep for each), or drop in a recording. (A built-in singer is there when you first open it.)
    ECHOLALIA listens for held syllables and picks one. For drums, change **WORDS** to **SNARES**,
    **KICKS**, **HATS** or **ALL HITS**.
 2. Not the right one? Step through the others with **◀ ▶**, or drag across the waveform.
@@ -26,8 +26,8 @@ In the browser: <https://clickysteve.github.io/echolalia/>. In your DAW, on a ru
 4. Click through the presets, then drag the mouths (or teeth, or lips) up and down to write a melody.
    **DRAW VOLUME** and **DRAW RHYTHM** do the same for how loud each one is, and for holds and rests.
 5. **EXPORT** a WAV: everything; the repetitions only, starting at the first one; or the repetitions
-   in place, with the silence before them, to line up with the original. **TRIM SILENCE** (there, or in
-   the Play menu) starts LOOP and the export at the first sound.
+   in place, with the silence before them, to line up with the original. **TRIM** (by the recording,
+   in the Play menu, or there) starts LOOP and the export at the first sound.
    **WHOLE BARS** exports a loop of exact 4/4 bars at the BPM, for a DAW or sampler: the repetitions on
    the beat, and what rings on past the end brought round to the start.
 

@@ -66,13 +66,14 @@ function build(root: HTMLElement, desk: Desk): View {
   el('div', 'label', word.body, [382, 8], 'LENGTH');
   const lengthBox = new NumBox(word.body, [414, 4, 54, 16], numbers.length);
   const snapButton = tool(477, 40, 'SNAP', TIPS.snap, desk.toggleSnap);
-  const hear = tool(534, 78, 'HEAR IT', TIPS.hear, desk.audition);
+  const trimButton = host ? null : tool(520, 38, 'TRIM', TIPS.trim, desk.toggleTrim);
+  const hear = tool(host ? 534 : 561, 78, 'HEAR IT', TIPS.hear, desk.audition);
   tool(746, 20, '−', 'Zoom out', () => wave.zoom(1 / 0.6));
   tool(765, 20, '+', 'Zoom in', () => wave.zoom(0.6));
   tool(788, 40, 'ZOOM', 'Zoom in on the fragment. Key: Z', () => wave.focusSelection());
   tool(827, 38, 'ALL', 'Show the whole recording. Shift + Z', () => wave.fit());
-  const nameLabel = el('div', 'label', word.body, [622, 8], '');
-  Object.assign(nameLabel.style, { width: '118px', overflow: 'hidden', textOverflow: 'ellipsis' });
+  const nameLabel = el('div', 'label', word.body, [host ? 622 : 643, 8], '');
+  Object.assign(nameLabel.style, { width: host ? '118px' : '98px', overflow: 'hidden', textOverflow: 'ellipsis' });
   nameLabel.classList.toggle('hidden', !!host);
 
   // ---------------------------------------------------------------- the other windows
@@ -93,6 +94,7 @@ function build(root: HTMLElement, desk: Desk): View {
     lengthBox.update();
     listenFor.value = app.listen;
     snapButton.on = desk.hands.snap.on;
+    if (trimButton) trimButton.on = app.trim;
     hear.on = app.live.playing && app.auditioning;
     if (recordButton) {
       recordButton.on = desk.recorded() !== null;
