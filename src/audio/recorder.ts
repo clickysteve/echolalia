@@ -41,6 +41,12 @@ export class Recorder {
     return r;
   }
 
+  /** Forget what has been heard so far: the take starts now. */
+  restart(): void {
+    this.blocks = [];
+    this.frames = 0;
+  }
+
   get seconds(): number {
     return this.frames / this.ctx.sampleRate;
   }

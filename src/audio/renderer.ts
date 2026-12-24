@@ -50,8 +50,8 @@ export class Renderer implements RenderSide {
     this.send({ type: 'render', id: ++this.seq, selection, params });
   }
 
-  export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth): Promise<{ bytes: Uint8Array; seconds: number }> {
-    return this.ask((id) => ({ type: 'export', id, selection, params, what, bits })) as Promise<FromWorker & { type: 'exported' }>;
+  export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth, trim: boolean, bars: boolean): Promise<{ bytes: Uint8Array; seconds: number }> {
+    return this.ask((id) => ({ type: 'export', id, selection, params, what, bits, trim, bars })) as Promise<FromWorker & { type: 'exported' }>;
   }
 
   async tempo(): Promise<number | null> {

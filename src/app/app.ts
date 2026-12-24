@@ -5,6 +5,7 @@
 import { applyPreset, clampFragment, countInNotes, findEndings, findHits, fragmentProgram, repairParams, sourceToOutput, toCustom, toLevels, UNTUNED, type Audio, type EchoParams, type Fragment, type Step, type Hit, type Loop, type Tuning } from '../engine';
 import type { ExportWhat, RenderReply } from '../audio/protocol';
 import type { PlaybackSide, RenderSide, Sides } from '../audio/sides';
+import { soundStart } from '../audio/trim';
 import type { BitDepth } from '../audio/wav';
 
 /** what the ◀ ▶ buttons step through */
@@ -43,6 +44,8 @@ export class App {
   /** WORDS found nothing, so it looks for hits: until the next recording */
   private fellBack = false;
   looping = true;
+  /** LOOP and export start at the first sound, not on the silence before it */
+  trim = false;
   /** source frame PLAY starts from when not looping */
   cursor = 0;
   rendered: RenderReply | null = null;
@@ -314,7 +317,9 @@ export class App {
     if (!this.looping || !r) return null;
     const { plan } = r;
     const sr = plan.sampleRate;
-    return { start: Math.max(0, plan.fragment.start - Math.round(LEAD_IN * sr)), end: Math.max(plan.wetEnd, plan.fragment.end) + Math.round(LEAD_OUT * sr) };
+    let start = Math.max(0, plan.fragment.start - Math.round(LEAD_IN * sr));
+    if (this.trim && this.source) start = soundStart(this.source.channels, start, plan.fragment.end, sr);
+    return { start, end: Math.max(plan.wetEnd, plan.fragment.end) + Math.round(LEAD_OUT * sr) };
   }
 
   async play(): Promise<void> {
@@ -361,6 +366,12 @@ export class App {
     this.onChange('transport');
   }
 
+  setTrim(on: boolean): void {
+    this.trim = on;
+    if (this.live.playing && !this.auditioning) this.live.setLoop(this.loop());
+    this.onChange('transport');
+  }
+
   /** A click in the waveform: PLAY starts here (and jumps here now, when not looping). */
   setCursor(sourceFrame: number): void {
     this.cursor = Math.max(0, Math.min(this.frames - 1, Math.round(sourceFrame)));
@@ -368,7 +379,7 @@ export class App {
     this.onChange('transport');
   }
 
-  export(what: ExportWhat, bits: BitDepth): Promise<{ bytes: Uint8Array; seconds: number }> {
-    return this.renderer.export({ ...this.selection }, this.params, what, bits);
+  export(what: ExportWhat, bits: BitDepth, bars = false): Promise<{ bytes: Uint8Array; seconds: number }> {
+    return this.renderer.export({ ...this.selection }, this.params, what, bits, this.trim, bars);
   }
 }

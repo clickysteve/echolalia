@@ -23,7 +23,7 @@ export interface RenderSide {
   setSource(a: Audio): void;
   /** Answered by `RenderReply`s; only the newest request matters. */
   render(selection: Fragment, params: EchoParams): void;
-  export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth): Promise<{ bytes: Uint8Array; seconds: number }>;
+  export(selection: Fragment, params: EchoParams, what: ExportWhat, bits: BitDepth, trim: boolean, bars: boolean): Promise<{ bytes: Uint8Array; seconds: number }>;
   /** of the recording, or null when none is to be heard */
   tempo(): Promise<number | null>;
 }

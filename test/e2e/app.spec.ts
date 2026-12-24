@@ -128,6 +128,42 @@ test('exports the repetitions alone, lined up with the recording', async ({ app 
   expect(peak(audio.channels[0]!, plan!.wetStart, plan!.wetStart + 0.1 * SR)).toBeGreaterThan(0.05);
 });
 
+test('trims the silence at the start, of the export and of the loop', async ({ app }) => {
+  await load(app);
+  const { plan } = await state(app);
+  // the vowel starts half a second in
+  const { audio } = await exported(app, ['TRIM SILENCE']);
+  expect(plan!.total - audio.frames).toBeGreaterThan(0.48 * SR);
+  expect(plan!.total - audio.frames).toBeLessThan(0.52 * SR);
+  expect(peak(audio.channels[0]!, 0, 0.03 * SR)).toBeGreaterThan(0.01);
+  const start = await app.evaluate(() => window.echolalia.loop()!.start);
+  expect(start).toBeGreaterThan(0.48 * SR);
+});
+
+test('exports a loop of whole bars, the tails brought round to the start', async ({ app }) => {
+  await load(app);
+  const { plan, params } = await state(app);
+  const bar = (240 / params.bpm) * SR;
+  const alone = await exported(app, ['REPETITIONS ONLY', 'WHOLE BARS']);
+  expect(alone.name).toMatch(/_repeats_\d+bar-120bpm\.wav$/);
+  expect(alone.audio.frames % bar).toBe(0);
+  expect(peak(alone.audio.channels[0]!, 0, 0.03 * SR)).toBeGreaterThan(0.05);
+  const whole = await exported(app, ['EVERYTHING']);
+  expect(whole.audio.frames % bar).toBe(0);
+  // the first repetition is on a beat
+  const vowelAt = 0.5 * SR - 0.005 * SR;
+  const lead = Math.ceil((plan!.wetStart - vowelAt) / (bar / 4) - 0.02) * (bar / 4);
+  expect(peak(whole.audio.channels[0]!, lead, lead + 0.05 * SR)).toBeGreaterThan(0.05);
+});
+
+test('pressing RECORD while it counts in records nothing', async ({ app }) => {
+  await button(app, 'RECORD').click();
+  await expect(app.locator('.countin')).toBeVisible();
+  await app.keyboard.press('r');
+  await expect(app.locator('.countin')).toHaveCount(0);
+  expect((await state(app)).name).toBe('Today (demo)');
+});
+
 /** Choose from one of the drop-downs. */
 async function choose(page: Page, name: string, option: string): Promise<void> {
   await page.getByRole('combobox', { name, exact: true }).click();
@@ -386,13 +422,18 @@ test('a reload brings back the recording, the settings and your preset', async (
 
 test('records from the microphone', async ({ app }) => {
   await button(app, 'RECORD').click();
+  await expect(app.locator('.countin')).toHaveText('3');
+  await expect(app.locator('.countin')).toHaveCount(0, { timeout: 5000 });
+  const counted = Date.now();
   await app.waitForTimeout(1500);
   await app.getByRole('button', { name: /^STOP \d/ }).click();
+  const after = (Date.now() - counted) / 1000;
   await expect.poll(async () => (await state(app)).name).toMatch(/^Take /);
   await ready(app);
   const s = await state(app);
   expect(s.frames / s.sampleRate).toBeGreaterThan(1);
-  expect(s.frames / s.sampleRate).toBeLessThan(3);
+  // none of the count is in the take
+  expect(s.frames / s.sampleRate).toBeLessThan(after + 0.5);
   await expect.poll(() => app.evaluate(() => JSON.parse(localStorage.getItem('echolalia.session') ?? 'null')?.source ?? null)).not.toBeNull();
 });
 

@@ -17,6 +17,7 @@ export interface Session {
   params: EchoParams;
   presetId: string | null;
   listen: Listen;
+  trim: boolean;
 }
 
 export interface UserPreset {
@@ -45,7 +46,7 @@ export function loadSession(): Session | null {
   // (older sessions and presets keep the notes they had: `key: 'sung'` and `stepIn: 'semitones'` below)
   const s = read(SESSION) as Partial<Session> | null;
   if (!s || typeof s !== 'object' || !s.selection || !Number.isFinite(s.selection.start) || !Number.isFinite(s.selection.end)) return null;
-  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', stepIn: 'semitones', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words' };
+  return { source: typeof s.source === 'string' ? s.source : null, name: String(s.name ?? ''), selection: { start: s.selection.start, end: s.selection.end }, params: repairParams({ key: 'sung', stepIn: 'semitones', ...s.params }), presetId: typeof s.presetId === 'string' ? s.presetId : null, listen: LISTEN.includes(s.listen as Listen) ? (s.listen as Listen) : 'words', trim: s.trim === true };
 }
 export const saveSession = (s: Session): boolean => write(SESSION, s);
 

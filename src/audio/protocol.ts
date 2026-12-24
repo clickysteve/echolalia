@@ -9,7 +9,7 @@ export type ToWorker =
   | { type: 'engine'; bytes: Uint8Array<ArrayBuffer> }
   | { type: 'source'; channels: Float32Array[]; sampleRate: number }
   | { type: 'render'; id: number; selection: Fragment; params: EchoParams }
-  | { type: 'export'; id: number; selection: Fragment; params: EchoParams; what: ExportWhat; bits: BitDepth }
+  | { type: 'export'; id: number; selection: Fragment; params: EchoParams; what: ExportWhat; bits: BitDepth; trim: boolean; bars: boolean }
   | { type: 'tempo'; id: number };
 
 export interface RenderReply {

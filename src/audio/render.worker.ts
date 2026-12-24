@@ -1,6 +1,8 @@
 /** Renders the cascade off the main thread, keeping the re-pitched fragments between requests. */
 import { bootSync, clampFragment, findKey, findTempo, FragmentVoices, renderCascade, renderProgram, type Audio, type EchoParams, type Fragment, type Key, type Rendered } from '../engine';
+import { renderBars } from './bars';
 import type { FromWorker, ToWorker } from './protocol';
+import { soundStart } from './trim';
 import { encodeWav } from './wav';
 
 let source: Audio | null = null;
@@ -43,11 +45,20 @@ self.onmessage = async (e: MessageEvent<ToWorker>): Promise<void> => {
     const { plan, program, method, tuning, shapes } = render(m.selection, m.params);
     if (m.type === 'export') {
       const alone = m.what !== 'mix';
+      // a loop of bars needs a tempo, and in place is about the recording's own time
+      if (m.bars && m.what !== 'stem' && m.params.sync) {
+        const loop = renderBars(program, source!.channels, plan, m.params, alone);
+        const bytes = await encodeWav(loop, source!.sampleRate, m.bits);
+        send({ type: 'exported', id: m.id, bytes, seconds: loop[0].length / plan.sampleRate }, [bytes.buffer as ArrayBuffer]);
+        return;
+      }
       // the repetitions alone begin with the first one, and end when the last has died away
       const [from, to] = m.what === 'cascade' ? [plan.wetStart, plan.wetEnd] : [0, plan.total];
-      const channels = renderProgram(alone ? { ...program, dryGain: 0, wetGain: 1 } : program, source!.channels, undefined, from, to);
-      const bytes = await encodeWav(channels, source!.sampleRate, m.bits);
-      send({ type: 'exported', id: m.id, bytes, seconds: (to - from) / plan.sampleRate }, [bytes.buffer as ArrayBuffer]);
+      const rendered = renderProgram(alone ? { ...program, dryGain: 0, wetGain: 1 } : program, source!.channels, undefined, from, to);
+      // in place is about lining up, so its silence stays
+      const skip = m.trim && m.what !== 'stem' ? soundStart(rendered, 0, to - from, plan.sampleRate) : 0;
+      const bytes = await encodeWav(rendered.map((c) => c.subarray(skip)), source!.sampleRate, m.bits);
+      send({ type: 'exported', id: m.id, bytes, seconds: (to - from - skip) / plan.sampleRate }, [bytes.buffer as ArrayBuffer]);
       return;
     }
     send({ type: 'rendered', id: m.id, plan, program, method, tuning, shapes }, [program.wet[0].buffer as ArrayBuffer, program.wet[1].buffer as ArrayBuffer]);

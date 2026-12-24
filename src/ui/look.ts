@@ -21,7 +21,7 @@ export interface Desk {
   /** what a hand draws on the repetitions */
   pen: Pen;
   maxSeconds: number;
-  /** seconds recorded so far, or null when not recording */
+  /** seconds recorded so far, below zero while counting in, or null when not recording */
   recorded(): number | null;
   chooseFile(): void;
   record(): void;
@@ -95,7 +95,7 @@ export function fragmentNumbers(app: App, maxSeconds: number) {
 /** The words on the buttons of the recording, for every look. */
 export const TIPS = {
   load: 'Open a recording: WAV, AIFF, MP3, FLAC, OGG, M4A… or drop one anywhere. It is never changed. Key: O',
-  record: 'Record from the microphone. Press again to stop. Key: R',
+  record: 'Record from the microphone, after a count of three. Press again to stop. Key: R',
   demo: 'The built-in singer. Again: the built-in drummer.',
   catch: 'Take the end of the word that was just sung, and set its cascade off. The host can press it too: automate CATCH, or send any MIDI note. Key: C',
   hold: 'Keep this word: from now on every CATCH says it again, at once. It is saved with the song. Key: H',

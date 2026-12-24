@@ -72,6 +72,7 @@ const app = new App(
   !host,
 );
 app.listen = saved?.listen ?? 'words';
+app.trim = saved?.trim ?? false;
 
 // ------------------------------------------------------------------ status
 let statusTimer: number | undefined;
@@ -162,13 +163,41 @@ function saveNow(): void {
   window.clearTimeout(saving);
   // the host keeps everything else, with the song
   if (host) return host.keep(app.preset?.id ?? '');
-  if (app.source) saveSession({ listen: app.listen, source: sourceId, name: app.name, selection: app.selection, params: app.params, presetId: app.preset?.id ?? null });
+  if (app.source) saveSession({ listen: app.listen, source: sourceId, name: app.name, selection: app.selection, params: app.params, presetId: app.preset?.id ?? null, trim: app.trim });
 }
 window.addEventListener('pagehide', saveNow);
 
 // ------------------------------------------------------------------ recording
 let recorder: Recorder | null = null;
 let recordingAsked = false;
+/** seconds of warning before a take starts */
+const COUNT_IN = 3;
+/** while counting in: when the take starts (ms), and the timer that shows it */
+let countIn: { at: number; timer: number; el: HTMLElement } | null = null;
+
+function endCountIn(): void {
+  if (!countIn) return;
+  window.clearInterval(countIn.timer);
+  countIn.el.remove();
+  countIn = null;
+}
+
+/** The microphone is already open; what it hears until the count is over is thrown away. */
+function startCountIn(): void {
+  const box = el('div', 'countin', screen, undefined, String(COUNT_IN));
+  box.setAttribute('role', 'timer');
+  const at = performance.now() + COUNT_IN * 1000;
+  const timer = window.setInterval(() => {
+    const left = Math.ceil((at - performance.now()) / 1000);
+    if (left > 0) return void (box.textContent = String(left));
+    endCountIn();
+    recorder?.restart();
+    say('Recording. Press RECORD again to stop.', 600);
+    tell('recording');
+  }, 50);
+  countIn = { at, timer, el: box };
+  say('Get ready. Press RECORD again to cancel.', 10);
+}
 
 async function record(): Promise<void> {
   if (recorder) return stopRecording();
@@ -177,7 +206,7 @@ async function record(): Promise<void> {
   app.stop();
   try {
     recorder = await Recorder.start(stopRecording);
-    say('Recording. Press RECORD again to stop.', 600);
+    startCountIn();
   } catch (e) {
     const denied = e instanceof DOMException && e.name === 'NotAllowedError';
     fail(denied ? 'The browser was not allowed to use the microphone.' : e instanceof DOMException && e.name === 'NotFoundError' ? 'No microphone was found.' : e);
@@ -189,8 +218,11 @@ async function record(): Promise<void> {
 function stopRecording(): void {
   const r = recorder;
   recorder = null;
+  const cancelled = countIn !== null;
+  endCountIn();
   tell('recording');
   const audio = r?.stop();
+  if (cancelled) return say('Not recorded.');
   if (!audio) return;
   const mine = ++loading;
   const now = new Date();
@@ -201,10 +233,11 @@ function stopRecording(): void {
 }
 
 // ------------------------------------------------------------------ export
-const exportChoice: { what: ExportWhat; bits: BitDepth } = { what: 'mix', bits: 24 };
+const exportChoice: { what: ExportWhat; bits: BitDepth; trim: boolean; bars: boolean } = { what: 'mix', bits: 24, trim: false, bars: false };
 
 async function exportDialog(): Promise<void> {
   if (!app.source) return;
+  exportChoice.trim = app.trim;
   const ok = await openDialog(
     screen,
     '<b>Export a WAV file</b>',
@@ -233,23 +266,40 @@ async function exportDialog(): Promise<void> {
         ['cascade', 'REPETITIONS ONLY'],
         ['stem', 'REPETITIONS, IN PLACE'],
       ]);
+      row('trim', 'Start', [
+        [false, 'AS IT IS'],
+        [true, 'TRIM SILENCE'],
+      ]);
+      // FREE has no tempo, so no bars
+      if (app.params.sync)
+        row('bars', 'Length', [
+          [false, 'AS IT IS'],
+          [true, 'WHOLE BARS'],
+        ]);
       row('bits', 'Quality', [
         [16, '16 BIT'],
         [24, '24 BIT'],
       ]);
-      el('div', 'fine', box, undefined, 'REPETITIONS ONLY starts at the first repetition. IN PLACE has the silence before it too, so it lines up with the recording on a track of its own. All at the sample rate of the recording.');
+      el('div', 'fine', box, undefined, 'REPETITIONS ONLY starts at the first repetition. IN PLACE has the silence before it too, so it lines up with the recording on a track of its own. TRIM SILENCE starts at the first sound, here and in LOOP (not IN PLACE). WHOLE BARS makes a loop at the BPM, on the beat, with what rings on brought round to the start (not IN PLACE). All at the sample rate of the recording.');
     },
     396,
   );
-  if (ok) await doExport();
+  if (!ok) return;
+  app.setTrim(exportChoice.trim);
+  save();
+  await doExport();
 }
 
 async function doExport(): Promise<void> {
   say('Exporting…', 60);
   try {
     const { what, bits } = exportChoice;
-    const { bytes, seconds } = await app.export(what, bits);
-    const name = fileName([slug(app.name) || 'recording', 'echolalia', slug(app.preset?.name ?? ''), what === 'cascade' ? 'repeats' : what === 'stem' ? 'repeats-in-place' : ''], 'wav');
+    const { sync, bpm } = app.params;
+    const bars = exportChoice.bars && sync && what !== 'stem';
+    const { bytes, seconds } = await app.export(what, bits, bars);
+    const count = Math.round((seconds * bpm) / 240);
+    const loop = bars ? `${count}bar-${Math.round(bpm * 10) / 10}bpm` : '';
+    const name = fileName([slug(app.name) || 'recording', 'echolalia', slug(app.preset?.name ?? ''), what === 'cascade' ? 'repeats' : what === 'stem' ? 'repeats-in-place' : '', loop], 'wav');
     const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }));
     const a = el('a');
     a.href = url;
@@ -277,7 +327,7 @@ const desk: Desk = {
   hands,
   pen: { mode: 'pitch' },
   maxSeconds: LIMITS.maxSeconds,
-  recorded: () => recorder?.seconds ?? null,
+  recorded: () => (countIn ? (performance.now() - countIn.at) / 1000 : (recorder?.seconds ?? null)),
   chooseFile,
   record: () => void record(),
   demo: () => (app.name === DEMO_NAME ? drumDemo() : demo()),
@@ -429,6 +479,7 @@ const MENUS: { title: string; items: () => Item[] }[] = [
       { label: app.live.playing && !app.auditioning ? 'Stop' : 'Play', key: 'Space', action: () => app.toggle() },
       { label: 'Hear the fragment', key: 'A', action: audition },
       { label: 'Loop the cascade', key: 'L', checked: app.looping, action: () => app.setLooping(!app.looping) },
+      ...(host ? [] : [{ label: 'Trim silence at the start', checked: app.trim, action: () => (app.setTrim(!app.trim), save()) }]),
       { label: 'Tap the tempo', key: 'T', action: () => tapper.tap(), disabled: !!host?.hostTempo },
       { label: 'Find the tempo', action: () => void findTempo(), disabled: !!host },
     ],

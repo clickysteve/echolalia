@@ -426,7 +426,7 @@ export class Kit {
       if (t.textContent !== text) t.textContent = text;
       const s = this.desk.recorded();
       this.lamp?.classList.toggle('lit', this.desk.host!.hears);
-      if (s !== null && this.recordButton) this.recordButton.text = `STOP ${s.toFixed(1)}`;
+      if (s !== null && this.recordButton) this.recordButton.text = s < 0 ? `IN ${Math.ceil(-s)}` : `STOP ${s.toFixed(1)}`;
     };
   }
 }

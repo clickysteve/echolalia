@@ -128,7 +128,7 @@ function build(root: HTMLElement, desk: Desk): View {
       out.draw();
       when?.draw();
       const s = desk.recorded();
-      if (s !== null && recordButton) recordButton.text = `STOP ${s.toFixed(1)}`;
+      if (s !== null && recordButton) recordButton.text = s < 0 ? `IN ${Math.ceil(-s)}` : `STOP ${s.toFixed(1)}`;
     },
     repaint: () => [wave, echo, out].forEach((v) => v.repaint()),
   };
